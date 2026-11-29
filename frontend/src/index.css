@@ -523,3 +523,35 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 @media (prefers-reduced-motion: reduce) {
   .fnode.active, .fnode.exec, .gnode.sel, .dnode.sel, .seq-msg .seq-hit { animation: none !important; }
 }
+
+/* ---------- 흐름도 상자 말풍선 (마우스를 올렸을 때만) ---------- */
+.fnode { position: relative; }
+.ftip {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translate(-50%, 0);
+  width: max-content; max-width: 340px; padding: 8px 10px; border-radius: 9px;
+  background: #1f2430; color: #f3f4f6; text-align: left; font-size: 12px; font-weight: 400; line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .3); pointer-events: none;
+  z-index: 50; opacity: 0; visibility: hidden; transition: opacity .12s, visibility .12s;
+}
+/* 선택(클릭)한 상자에만 말풍선이 붙고, 그 상자에 마우스를 올렸을 때만 보인다 */
+.fnode:hover .ftip { opacity: 1; visibility: visible; }
+.ftip::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: #1f2430; }
+.react-flow__node:has(.ftip) { z-index: 1000 !important; }
+.ftip-title { font-weight: 700; margin-bottom: 4px; }
+.ftip-line { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; white-space: normal; }
+.ftip-tag { flex-shrink: 0; font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 4px; background: #374151; color: #fde68a; }
+.ftip-line.k-call .ftip-tag { background: #0f766e; color: #ccfbf1; }
+.ftip-line.k-call span:last-child { font-family: var(--mono); color: #99f6e4; }
+.ftip-line.k-note { color: #9ca3af; font-size: 11px; margin-top: 3px; }
+
+/* ---------- 문법 학습 ③ 실행 순서 풀이 ---------- */
+.order-box { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #bfdbfe; background: #f5f9ff; border-radius: 10px; }
+.order-title { font-weight: 700; margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.order-stmt + .order-stmt { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cfe0f7; }
+.order-code { display: block; font-size: 11.5px; color: #374151; margin-bottom: 4px; white-space: pre-wrap; word-break: break-all; }
+.order-stmt ol { margin: 0; padding-left: 22px; }
+.order-stmt li { padding: 2px 0; }
+.order-stmt li > span { margin-right: 6px; }
+.order-stmt li.call > span { color: #0f766e; font-weight: 600; }
+.order-stmt li.later > span { color: var(--muted); }
+.order-stmt li.result > span { color: #1e3a8a; font-weight: 600; }

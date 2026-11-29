@@ -9,7 +9,9 @@ import { useMemo } from 'react'
 import { layeredLayout } from './layout.ts'
 
 /** v1(이전판)과 v2(개정판) 업무 흐름도 노드 유형을 모두 지원한다 */
-export interface FlowNodeSpec { id: string; type: string; label: string; sub?: string; x?: number; y?: number }
+export interface FlowTipLine { tag?: string; text: string; kind?: 'meaning' | 'call' | 'note' }
+/** tip: 상자에 마우스를 올렸을 때 보이는 말풍선 (상자 안에는 넣지 않는다) */
+export interface FlowNodeSpec { id: string; type: string; label: string; sub?: string; x?: number; y?: number; tip?: { title?: string; lines: FlowTipLine[] } }
 export interface FlowEdgeSpec { id: string; source: string; target: string; label?: string; kind?: 'normal' | 'true' | 'false' | 'error' | 'loop' }
 
 const TYPE_STYLE: Record<string, { bg: string; border: string; color: string; name: string; shape?: 'round' | 'diamond' }> = {
@@ -48,6 +50,16 @@ function BizNode({ data }: NodeProps<Node<BizData>>) {
       <div className="ftype">{data.spec.type} · {st.name}</div>
       <div className="flabel">{data.spec.label}</div>
       {data.spec.sub && <div className="fsub" style={{ color: st.color, opacity: 0.75 }}>{data.spec.sub}</div>}
+      {data.spec.tip && data.spec.tip.lines.length > 0 && (
+        <div className="ftip" role="tooltip">
+          {data.spec.tip.title && <div className="ftip-title">{data.spec.tip.title}</div>}
+          {data.spec.tip.lines.map((l, i) => (
+            <div key={i} className={`ftip-line k-${l.kind ?? 'meaning'}`}>
+              {l.tag && <span className="ftip-tag">{l.tag}</span>}<span>{l.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <Handle id="out" type="source" position={Position.Bottom} />
     </div>
   )

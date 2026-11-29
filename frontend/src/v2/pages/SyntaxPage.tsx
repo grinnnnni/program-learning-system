@@ -11,7 +11,10 @@ import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { useV2 } from '../store.ts'
 import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
-import { buildSyntaxFlow, FN_KINDS, type SNode, type SyntaxFlow } from '../syntaxFlow.ts'
+import { evalOrder, meaningOf } from '../stmtMeaning.ts'
+import { buildSyntaxFlow, FN_KINDS, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
+import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
+import { fileName } from '../views/shared.ts'
 import { LAYER_INFO, type CodeSymbol } from '../types.ts'
 import { useProjectFeature } from './useProject.ts'
 
@@ -59,6 +62,35 @@ export default function SyntaxPage() {
   const fnKey = `${filePath}#${fn?.id ?? ''}`
   const flow: SyntaxFlow | null = useMemo(() => (file && fn ? buildSyntaxFlow(file, fn) : null), [file, fn])
   const byId = useMemo(() => new Map(flow?.nodes.map((n) => [n.id, n]) ?? []), [flow])
+
+  // 이 함수 안에서 호출하는 프로젝트 함수 (분석 서버 · 브라우저 분석의 호출 관계)
+  const fnCalls = useMemo(() => {
+    if (!p || !file || !fn) return [] as { line: number; callee: CodeSymbol }[]
+    const sym = new Map(p.symbols.map((x) => [x.id, x]))
+    return p.calls
+      .filter((c) => sym.get(c.from)?.file === file.path && c.line >= fn.start && c.line <= fn.end)
+      .map((c) => ({ line: c.line, callee: sym.get(c.to) }))
+      .filter((x): x is { line: number; callee: CodeSymbol } => !!x.callee && !!x.callee.file && x.callee.kind !== 'table')
+  }, [p, file, fn])
+  const callsIn = (n: SNode) => {
+    const seen = new Set<string>()
+    return fnCalls.filter((c) => c.line >= n.start && c.line <= n.end && !seen.has(c.callee.id) && seen.add(c.callee.id)).map((c) => c.callee)
+  }
+
+  // 클릭해서 선택한 상자에만 말풍선을 붙인다 (마우스를 올렸을 때 보임): ① 문장의 의미 ② 그 안의 업무(프로젝트 함수) 호출
+  const tipNodes = useMemo(() => flow?.nodes.map((n) => {
+    if (!nodePick || nodePick.key !== fnKey || n.id !== nodePick.id) return n
+    const lines: FlowTipLine[] = []
+    const cond = ['if', 'for', 'foreach', 'while', 'do', 'switch'].includes(n.kind)
+    n.stmts.slice(0, 3).forEach((st) => {
+      if (cond) lines.push({ tag: n.kind === 'switch' ? '분기 값' : '조건', text: `${st.text.replace(/\s+/g, ' ').slice(0, 60)} — ${n.kind === 'switch' ? '이 값과 같은 case로 이동한다' : '결과가 true인지 false인지에 따라 다음 단계가 갈린다'}` })
+      else { const m = meaningOf(st.text); if (m) lines.push({ tag: m.tag, text: m.text }) }
+    })
+    if (n.stmts.length > 3) lines.push({ kind: 'note', text: `외 ${n.stmts.length - 3}문장` })
+    callsIn(n).forEach((c) => lines.push({ kind: 'call', tag: '업무 호출', text: `${c.name}() → ${fileName(c.file)}` }))
+    if (lines.length && n.stmts.length) lines.push({ kind: 'note', text: '실행 순서는 아래 ③에서 단계별로 볼 수 있습니다' })
+    return lines.length ? { ...n, tip: { lines } } : n
+  }) ?? [], [flow, fnCalls, nodePick, fnKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const node = nodePick && nodePick.key === fnKey ? byId.get(nodePick.id) ?? null : null
   const path = sim && sim.key === fnKey ? sim.path : null
   const execNode = path ? byId.get(path[path.length - 1]) ?? null : null
@@ -118,6 +150,15 @@ export default function SyntaxPage() {
     setFnPick({ file: file.path, id })
     setNodePick(null)
     st.pick({ ranges: [{ file: file.path, start: f.start, end: f.end }], symbolId: f.id, label: f.name })
+  }
+  // ③ 실행 순서 풀이 대상: 선택한 단계, 없으면 선택한 줄이 들어 있는 단계
+  const orderNode = node ?? (selLine && flow
+    ? flow.nodes.filter((n) => n.stmts.length && selLine >= n.start && selLine <= n.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0] ?? null
+    : null)
+  const goCallee = (c: CodeSymbol) => {
+    setFnPick({ file: c.file, id: c.id })
+    setNodePick(null)
+    st.pick({ ranges: [{ file: c.file, start: c.start, end: c.end }], symbolId: c.id, label: c.name })
   }
   const goLine = (line: number) => {
     if (!file) return
@@ -196,7 +237,7 @@ export default function SyntaxPage() {
                 </div>
                 <div className="grow">
                   {flow ? (
-                    <FlowCanvas flowKey={fnKey} nodes={flow.nodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} />
+                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} />
                   ) : (
                     <div className="empty">함수가 있는 파일(탐색기의 ● 표시)을 열면 그 함수의 실행 구조(조건 · 반복 · 예외 · 반환)를 순서도로 보여줍니다.<br />이 파일은 코드 라인을 눌러 문법 설명을 볼 수 있습니다.</div>
                   )}
@@ -210,6 +251,7 @@ export default function SyntaxPage() {
                   ③ 문법 설명 <span className="hint">이 파일의 문법 {usage.length ? `${usage.length}가지` : ''} · 선택한 코드에 쓰인 문법이 강조됩니다</span>
                 </div>
                 <div className="explain grow" style={{ overflow: 'auto' }}>
+                  {orderNode && <OrderDetail node={orderNode} line={node ? null : selLine} calls={callsIn(orderNode)} onCallee={goCallee} />}
                   <Catalog key={`${filePath}|${node?.id ?? ''}|${selLine ?? ''}`} usage={usage} active={activeDocs} onLine={goLine} current={selLine} />
                 </div>
               </MaxPanel>
@@ -239,6 +281,39 @@ function DocBlock({ doc, compact }: { doc: SyntaxDoc; compact?: boolean }) {
         {!compact && doc.caution && <><dt>실무 주의</dt><dd>{doc.caution}</dd></>}
         {!compact && doc.example && <><dt>예시</dt><dd><pre className="syn-code">{doc.example}</pre></dd></>}
       </dl>
+    </div>
+  )
+}
+
+function OrderDetail({ node, line, calls, onCallee }: { node: SNode; line: number | null; calls: CodeSymbol[]; onCallee: (c: CodeSymbol) => void }) {
+  const names = new Set(calls.map((c) => c.name))
+  const cond = ['if', 'for', 'foreach', 'while', 'do', 'switch'].includes(node.kind)
+  // 줄을 선택했으면 그 줄의 문장만, 단계를 선택했으면 단계 안 문장 전부 (최대 4개)
+  const stmts: SStmt[] = (line ? node.stmts.filter((x) => line >= x.s && line <= x.e) : node.stmts).slice(0, 4)
+  if (!stmts.length) return null
+  return (
+    <div className="order-box">
+      <div className="order-title">실행 순서 풀이 <span className="small muted">안쪽(인자)의 호출이 먼저 실행되고, 그 결과로 바깥 동작이 실행됩니다</span></div>
+      {stmts.map((st, k) => {
+        const steps = evalOrder(st.text, names)
+        if (cond) steps.push({ text: node.kind === 'switch' ? '→ 계산한 값과 같은 case로 이동한다' : '→ 결과가 true면 TRUE 쪽, false면 FALSE 쪽으로 진행한다' })
+        return (
+          <div key={k} className="order-stmt">
+            <code className="order-code">L{st.s} {st.text.replace(/\s+/g, ' ').slice(0, 110)}</code>
+            <ol>
+              {steps.map((x, i) => {
+                const target = x.callee ? calls.find((c) => c.name === x.callee) : undefined
+                return (
+                  <li key={i} className={`${x.callee ? 'call' : ''} ${x.callback ? 'later' : ''} ${x.text.startsWith('→') ? 'result' : ''}`}>
+                    <span>{x.text}</span>
+                    {target && <button className="chip" onClick={() => onCallee(target)} title={`${target.file}:${target.start}`}>{fileName(target.file)} 열기 →</button>}
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+        )
+      })}
     </div>
   )
 }

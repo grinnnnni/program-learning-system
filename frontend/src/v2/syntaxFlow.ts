@@ -10,7 +10,8 @@ export type SyntaxKind =
   | 'if' | 'for' | 'foreach' | 'while' | 'do' | 'switch'
   | 'try' | 'catch' | 'finally' | 'return' | 'throw' | 'break' | 'continue'
 
-export interface SNode extends FlowNodeSpec { kind: SyntaxKind; start: number; end: number; code: string }
+export interface SStmt { text: string; s: number; e: number }
+export interface SNode extends FlowNodeSpec { kind: SyntaxKind; start: number; end: number; code: string; /** 이 단계에 들어 있는 문장(또는 조건식) */ stmts: SStmt[] }
 export interface SyntaxFlow { nodes: SNode[]; edges: FlowEdgeSpec[] }
 
 /** 문법 흐름도를 만들 수 있는 심볼 종류 */
@@ -297,10 +298,10 @@ class Builder {
 
   constructor(lines: string[]) { this.lines = lines }
 
-  add(kind: SyntaxKind, label: string, s: number, e: number, sub?: string): string {
+  add(kind: SyntaxKind, label: string, s: number, e: number, sub?: string, stmts: SStmt[] = []): string {
     const id = `n${this.nodes.length}`
     const code = this.lines.slice(s - 1, e).join('\n')
-    this.nodes.push({ id, kind, type: NODE_TYPE[kind], label, sub: sub ?? (s === e ? `L${s}` : `L${s}-${e}`), start: s, end: e, code })
+    this.nodes.push({ id, kind, type: NODE_TYPE[kind], label, sub: sub ?? (s === e ? `L${s}` : `L${s}-${e}`), start: s, end: e, code, stmts })
     return id
   }
 
@@ -316,7 +317,7 @@ class Builder {
       const kind = simpleKind(buf[0].text)
       const s = buf[0].s
       const e = buf[buf.length - 1].e
-      const id = this.add(kind, squash(buf[0].text), s, e, buf.length > 1 ? `외 ${buf.length - 1}문장 · L${s}-${e}` : undefined)
+      const id = this.add(kind, squash(buf[0].text), s, e, buf.length > 1 ? `외 ${buf.length - 1}문장 · L${s}-${e}` : undefined, buf.map((b) => ({ text: b.text, s: b.s, e: b.e })))
       this.link(cur, id)
       cur = [{ from: id }]
       buf = []
@@ -338,14 +339,14 @@ class Builder {
   one(st: Exclude<Stmt, { t: 'simple' }>, cur: Pend[], ctx: Ctx): Pend[] {
     switch (st.t) {
       case 'if': {
-        const c = this.add('if', `${squash(st.cond, 40)} ?`, st.s, st.s)
+        const c = this.add('if', `${squash(st.cond, 40)} ?`, st.s, st.s, undefined, [{ text: st.cond, s: st.s, e: st.s }])
         this.link(cur, c)
         const thenEx = this.seq(st.then, [{ from: c, kind: 'true', label: 'TRUE' }], ctx)
         const elseEx = st.els ? this.seq(st.els, [{ from: c, kind: 'false', label: 'FALSE' }], ctx) : [{ from: c, kind: 'false' as const, label: 'FALSE' }]
         return [...thenEx, ...elseEx]
       }
       case 'loop': {
-        const L = this.add(st.kind, squash(st.head, 44), st.s, st.s)
+        const L = this.add(st.kind, squash(st.head, 44), st.s, st.s, undefined, [{ text: st.head.replace(/^(for|while)\s*\(([\s\S]*)\)$/, '$2'), s: st.s, e: st.s }])
         this.link(cur, L)
         const brk: Pend[] = []
         const ex = this.seq(st.body, [{ from: L, kind: 'true', label: '반복' }], { ...ctx, brk, cont: L })
@@ -353,7 +354,7 @@ class Builder {
         return [{ from: L, kind: 'false', label: '반복 종료' }, ...brk]
       }
       case 'do': {
-        const D = this.add('do', `while (${squash(st.cond, 36)}) ?`, st.e, st.e, `do-while · L${st.s}-${st.e}`)
+        const D = this.add('do', `while (${squash(st.cond, 36)}) ?`, st.e, st.e, `do-while · L${st.s}-${st.e}`, [{ text: st.cond, s: st.e, e: st.e }])
         const before = this.nodes.length
         const brk: Pend[] = []
         const ex = this.seq(st.body, cur, { ...ctx, brk, cont: D })
@@ -377,7 +378,7 @@ class Builder {
         return this.seq(st.fin.body, [{ from: F }], ctx)
       }
       case 'switch': {
-        const W = this.add('switch', `switch (${squash(st.expr, 36)})`, st.s, st.s)
+        const W = this.add('switch', `switch (${squash(st.expr, 36)})`, st.s, st.s, undefined, [{ text: st.expr, s: st.s, e: st.s }])
         this.link(cur, W)
         const brk: Pend[] = []
         let prev: Pend[] = []
@@ -394,13 +395,13 @@ class Builder {
         return cur
       case 'jump': {
         if (st.kind === 'return') {
-          const R = this.add('return', squash(st.text), st.s, st.e)
+          const R = this.add('return', squash(st.text), st.s, st.e, undefined, [{ text: st.text, s: st.s, e: st.e }])
           this.link(cur, R)
           this.link([{ from: R, label: '값 반환' }], this.endId)
           return []
         }
         if (st.kind === 'throw') {
-          const X = this.add('throw', squash(st.text), st.s, st.e)
+          const X = this.add('throw', squash(st.text), st.s, st.e, undefined, [{ text: st.text, s: st.s, e: st.e }])
           this.link(cur, X)
           if (ctx.catches) ctx.catches.forEach((id) => this.link([{ from: X, kind: 'error', label: 'catch로 이동' }], id))
           else this.link([{ from: X, kind: 'error', label: '호출한 쪽으로 예외 전달' }], this.endId)
@@ -458,7 +459,7 @@ export function buildSyntaxFlow(file: SourceFile, fn: CodeSymbol): SyntaxFlow {
   }
 
   const ex = B.seq(stmts, [{ from: startId }], { brk: null, cont: null, catches: null })
-  B.nodes.push({ id: B.endId, kind: 'end', type: 'END', label: hasBody ? '함수 종료' : '본문 없음 (인터페이스 · 추상 메서드)', sub: `L${fn.end}`, start: fn.end, end: fn.end, code: '' })
+  B.nodes.push({ id: B.endId, kind: 'end', type: 'END', label: hasBody ? '함수 종료' : '본문 없음 (인터페이스 · 추상 메서드)', sub: `L${fn.end}`, start: fn.end, end: fn.end, code: '', stmts: [] })
   B.link(ex, B.endId)
   return { nodes: B.nodes, edges: B.edges }
 }
