@@ -265,7 +265,7 @@ export default function ImportPage() {
                 : recent.length === 0 ? <div className="small muted">아직 없습니다.</div>
                   : (
                     <div className="recent">
-                      {recent.slice(0, 8).map((s) => (
+                      {recent.slice(0, 30).map((s) => (
                         <div key={s.id} className="recent-row">
                           <div style={{ minWidth: 0 }}>
                             <div className="rn">{s.name}</div>

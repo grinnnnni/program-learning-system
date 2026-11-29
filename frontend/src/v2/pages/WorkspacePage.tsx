@@ -8,8 +8,8 @@ import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
 import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
-import type { PickTarget } from '../views/shared.ts'
-import { lineLinks } from '../explain.ts'
+import { fileName, type PickTarget } from '../views/shared.ts'
+import { featureAt, lineLinks } from '../explain.ts'
 import { scenariosOf } from '../autoScenario.ts'
 import { useV2 } from '../store.ts'
 import { LAYER_INFO } from '../types.ts'
@@ -62,8 +62,18 @@ export default function WorkspacePage() {
       const target = lineLinks(p, file.path, line).callees[0]?.target
       if (target?.file) { st.pick({ ranges: [{ file: target.file, start: target.start, end: target.end }], symbolId: target.id }); return }
     }
+    // 다른 업무 기능에 속한 코드면 그 기능으로 바꿔서 업무 흐름도 · Call Flow 등에서 강조되게 한다
+    const g = featureAt(p, file.path, line, f)
+    if (g && g.id !== f?.id) st.setFeature(g.id)
     st.pickLine(file.path, line)
   }
+  const openFromTree = (path: string) => {
+    const g = featureAt(p, path, null, f)
+    if (g && g.id !== f?.id) st.setFeature(g.id)
+    st.open(path)
+  }
+  // 선택한 줄이 어느 업무 기능에도 속하지 않을 때 안내
+  const outside = !!(sel.line && f && !featureAt(p, sel.line.file, sel.line.line, f))
 
   const currentLayer = file?.layer
 
@@ -88,7 +98,7 @@ export default function WorkspacePage() {
         <div className="ws-row">
         {!explorerOpen && <ExplorerRail />}
         <Split id="ws-top-v2" className="ws-top" initial={explorerOpen ? [180, 460, 760] : [460, 760]} min={explorerOpen ? [130, 300, 280] : [300, 280]}>
-          {explorerOpen && <Explorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={(path) => st.open(path)} />}
+          {explorerOpen && <Explorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
 
           <MaxPanel title="코드" className="panel col">
             <div className="navbar">
@@ -110,6 +120,11 @@ export default function WorkspacePage() {
             {f ? (
               <>
                 <PerspectiveBar view={view} onChange={st.setView} compact />
+                {outside && (
+                  <div className="warnbox" style={{ margin: '6px 8px 0' }}>
+                    선택한 코드({fileName(sel.line!.file)}:{sel.line!.line})는 분석된 업무 기능의 실행 경로에 없습니다. 「전체 구조도」에서 이 파일의 위치와 관계를 확인하세요.
+                  </div>
+                )}
                 <div className="grow" style={{ display: 'flex', flexDirection: 'column', overflow: view === 'arch' ? 'auto' : 'hidden' }}>
                   <ViewHost view={view} project={p} feature={f} mode="panel" onPick={onViewPick} />
                 </div>

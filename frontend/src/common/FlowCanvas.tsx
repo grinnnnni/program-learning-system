@@ -39,11 +39,16 @@ function BizNode({ data }: NodeProps<Node<BizData>>) {
   const cls = ['fnode', st.shape ?? '', data.state !== 'none' ? data.state : ''].join(' ')
   return (
     <div className={cls} style={{ background: st.bg, borderColor: st.border, color: st.color }}>
-      <Handle type="target" position={Position.Top} />
+      <Handle id="in" type="target" position={Position.Top} />
+      {/* 되돌아가는 선 · 여러 단을 건너뛰는 선은 상자 옆으로 돌아가게 한다 */}
+      <Handle id="r-in" type="target" position={Position.Right} />
+      <Handle id="r-out" type="source" position={Position.Right} />
+      <Handle id="l-in" type="target" position={Position.Left} />
+      <Handle id="l-out" type="source" position={Position.Left} />
       <div className="ftype">{data.spec.type} · {st.name}</div>
       <div className="flabel">{data.spec.label}</div>
       {data.spec.sub && <div className="fsub" style={{ color: st.color, opacity: 0.75 }}>{data.spec.sub}</div>}
-      <Handle type="source" position={Position.Bottom} />
+      <Handle id="out" type="source" position={Position.Bottom} />
     </div>
   )
 }
@@ -67,7 +72,7 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
     if (nodes.every((n) => n.x !== undefined && n.y !== undefined)) {
       return Object.fromEntries(nodes.map((n) => [n.id, { x: n.x!, y: n.y! }]))
     }
-    return layeredLayout(nodes.map((n) => n.id), edges, { xGap: 250, yGap: 100 })
+    return layeredLayout(nodes.map((n) => n.id), edges, { xGap: 290, yGap: 150 })
   }, [nodes, edges])
 
   const rfNodes: Node<BizData>[] = useMemo(() => nodes.map((n) => {
@@ -78,11 +83,42 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
     return { id: n.id, type: 'biz', position: positions[n.id], data: { spec: n, state } }
   }), [nodes, positions, activeIds, execId, dimOthers])
 
+  // 선 경로: 위로 되돌아가는 선, 사이에 다른 상자가 있는 긴 선은 상자 옆(바깥쪽)으로 돌린다
+  const sides = useMemo(() => {
+    const ys = [...new Set(Object.values(positions).map((q) => q.y))].sort((a, b) => a - b)
+    const gaps = ys.slice(1).map((y, i) => y - ys[i]).filter((d) => d > 0)
+    const rowGap = gaps.length ? Math.min(...gaps) : 100
+    const xs = Object.values(positions).map((q) => q.x)
+    const centerX = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : 0
+    // 같은 목적지로 가는 옆길 선은 한 줄로 모은다 (선마다 간격을 벌리면 굵은 다발이 생긴다)
+    const lane = new Map<string, number>()
+    const count = { r: 0, l: 0 }
+    const out = new Map<string, { side: 'r' | 'l'; offset: number }>()
+    for (const e of edges) {
+      const a = positions[e.source]
+      const b = positions[e.target]
+      if (!a || !b || e.source === e.target) continue
+      const up = b.y <= a.y
+      const blocked = !up && b.y - a.y > rowGap * 1.5 && nodes.some((n) => {
+        const q = positions[n.id]
+        return n.id !== e.source && n.id !== e.target && q && q.y > a.y + 5 && q.y < b.y - 5 && (Math.abs(q.x - a.x) < 200 || Math.abs(q.x - b.x) < 200)
+      })
+      if (!up && !blocked) continue
+      const side = (a.x + b.x) / 2 >= centerX ? 'r' : 'l'
+      const key = `${side}:${e.target}`
+      if (!lane.has(key)) lane.set(key, 26 + 16 * Math.min(count[side]++, 4))
+      out.set(e.id, { side, offset: lane.get(key)! })
+    }
+    return out
+  }, [edges, nodes, positions])
+
   const rfEdges: Edge[] = useMemo(() => edges.map((e) => {
     const kind = e.kind ?? 'normal'
     const color = EDGE_COLOR[kind]
+    const route = sides.get(e.id)
     return {
       id: e.id, source: e.source, target: e.target, label: e.label,
+      ...(route ? { sourceHandle: `${route.side}-out`, targetHandle: `${route.side}-in`, pathOptions: { offset: route.offset, borderRadius: 10 } } : { sourceHandle: 'out', targetHandle: 'in', pathOptions: { offset: 18, borderRadius: 8 } }),
       type: 'smoothstep',
       animated: kind === 'loop',
       style: { stroke: color, strokeWidth: 1.6, strokeDasharray: kind === 'error' ? '5 4' : undefined },
@@ -90,7 +126,7 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
       labelBgStyle: { fill: '#fff' },
       markerEnd: { type: MarkerType.ArrowClosed, color },
     }
-  }), [edges])
+  }), [edges, sides])
 
   return (
     <ReactFlow

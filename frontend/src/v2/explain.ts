@@ -1,7 +1,7 @@
 // 선택한 코드 라인에 대한 설명과 관계(교차 파일 이동 대상)를 만든다.
 // 학습용으로 작성된 설명이 있으면 우선 사용하고, 없으면 규칙 기반 자동 설명을 만든다.
 import { conceptsAt } from './concepts.ts'
-import { LAYER_INFO, type CallRel, type CodeSymbol, type DepRel, type Explanation, type Project } from './types.ts'
+import { LAYER_INFO, type CallRel, type CodeSymbol, type DepRel, type Explanation, type Feature, type Project } from './types.ts'
 
 const JS_RULES: [RegExp, string, string][] = [
   [/\buseState\b/, 'useState', '컴포넌트의 상태 값과 변경 함수를 만든다. 변경 함수로 값을 바꾸면 화면이 다시 그려진다.'],
@@ -86,6 +86,17 @@ export function innermostSymbol(p: Project, file: string, line: number): CodeSym
   return p.symbols
     .filter((s) => s.file === file && s.kind !== 'file' && line >= s.start && line <= s.end)
     .sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]
+}
+
+/** 코드 위치(파일 · 줄)가 속한 업무 기능. 현재 기능에 속하면 현재 기능, 아니면 업무 흐름도 단계가 그 줄을 가리키는 기능 → 호출 경로에 그 함수가 있는 기능 순 */
+export function featureAt(p: Project, file: string, line: number | null, current?: Feature | null): Feature | undefined {
+  const syms = line === null
+    ? p.symbols.filter((s) => s.file === file && s.kind !== 'file')
+    : p.symbols.filter((s) => s.file === file && s.kind !== 'file' && line >= s.start && line <= s.end)
+  const inChain = (f: Feature) => syms.some((s) => f.chain.includes(s.id) || f.viewSymbols.includes(s.id) || f.entry === s.id)
+  const inFlow = (f: Feature) => line !== null && !!(p.flows[f.id] ?? p.autoFlows[f.id])?.nodes.some((n) => n.ranges.some((r) => r.file === file && line >= r.start && line <= r.end))
+  if (current && current.id !== '__project__' && (inFlow(current) || inChain(current))) return current
+  return p.features.find(inFlow) ?? p.features.find(inChain)
 }
 
 export function classOf(p: Project, sym: CodeSymbol | undefined): CodeSymbol | undefined {

@@ -4,7 +4,7 @@ export type TabId = 'syntax' | 'biz' | 'v1'
 
 const LAST_KEY = 'codeflow.lastPath'
 const TAB_KEY = 'codeflow.lastTab'
-const DEFAULT: Record<TabId, string> = { syntax: '/v2/syntax', biz: '/v2/overview', v1: '/v1' }
+const DEFAULT: Record<TabId, string> = { syntax: '/v2/syntax', biz: '/v2/workspace', v1: '/v1' }
 
 export function tabOf(pathname: string): TabId | null {
   if (pathname.startsWith('/v1')) return 'v1'
@@ -24,7 +24,8 @@ export function rememberPath(pathname: string) {
   localStorage.setItem(TAB_KEY, t)
 }
 
-export const lastPath = (t: TabId) => readLast()[t] ?? DEFAULT[t]
+/** 업무 학습 탭은 항상 업무 학습 화면(코드 탐색)으로 간다. 업무 구조 화면은 그 화면의 '← 업무 구조' 버튼으로 연다. */
+export const lastPath = (t: TabId) => (t === 'biz' ? DEFAULT.biz : readLast()[t] ?? DEFAULT[t])
 export const lastTab = (): TabId => {
   const v = localStorage.getItem(TAB_KEY)
   return v === 'syntax' || v === 'v1' ? v : 'biz'
