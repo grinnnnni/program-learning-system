@@ -64,7 +64,8 @@ export const api = {
   samples: () => req<SampleInfo[]>('/projects/samples'),
   fromSample: (id: string) => req<ProjectSummary>(`/projects/samples/${id}`, { method: 'POST' }),
   paste: (name: string, files: { path: string; content: string }[]) => req<ProjectSummary>('/projects/paste', json({ name, files })),
-  github: (url: string, branch?: string) => req<ProjectSummary>('/projects/github', json({ url, branch: branch || null })),
+  /** token: 비공개 저장소용 GitHub 개인 액세스 토큰 (서버는 내려받을 때만 쓰고 저장하지 않는다) */
+  github: (url: string, branch?: string, token?: string) => req<ProjectSummary>('/projects/github', json({ url, branch: branch || null, token: token || null })),
   get: (id: number) => req<ProjectSummary>(`/projects/${id}`),
   analysis: async (id: number) => hydrate(await req<Project>(`/projects/${id}/analysis`)),
   reanalyze: (id: number) => req<ProjectSummary>(`/projects/${id}/analyze`, { method: 'POST' }),

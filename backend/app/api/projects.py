@@ -96,10 +96,11 @@ def paste(req: PasteRequest, bg: BackgroundTasks, db: Session = Depends(get_db),
 def from_github(req: GithubRequest, bg: BackgroundTasks, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
     parsed = svc.parse_github(req.url)
     if parsed is None:
-        raise HTTPException(400, "https://github.com/소유자/저장소 형식의 공개 저장소 주소를 입력하세요.")
+        raise HTTPException(400, "https://github.com/소유자/저장소 형식의 저장소 주소를 입력하세요.")
     gh_owner, repo, branch = parsed
     p = svc.create_project(db, f"{gh_owner}/{repo}", "github", req.url, owner=owner)
-    bg.add_task(svc.run_analysis, p.id, None, (gh_owner, repo, req.branch or branch))
+    token = req.token.get_secret_value().strip() if req.token else None
+    bg.add_task(svc.run_analysis, p.id, None, (gh_owner, repo, req.branch or branch, token or None))
     return svc.summary(p)
 
 

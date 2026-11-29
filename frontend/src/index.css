@@ -484,3 +484,8 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .persp-bar.compact .pbtn { padding: 3px 6px; }
 .persp-bar.compact .pbtn { padding: 3px 5px; }
 .persp-bar.compact .persp { padding: 2px 2px 2px 6px; }
+
+/* GitHub 토큰 입력 */
+.gh-token { display: flex; gap: 6px; align-items: center; }
+.gh-token .text { flex: 1; min-width: 0; font-family: var(--mono); }
+.gh-remember { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }

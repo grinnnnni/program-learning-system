@@ -71,6 +71,9 @@ async function readEntry(entry: FileSystemEntry, prefix: string, out: { file: Fi
 }
 
 const STATUS_KO: Record<string, string> = { PENDING: '분석 대기', RUNNING: '분석 중', DONE: '완료', FAILED: '실패' }
+/** 사용자가 '이 브라우저에 기억'을 켰을 때만 토큰을 저장하는 곳 */
+const GH_TOKEN_KEY = 'codeflow.githubToken'
+
 const SOURCE_KO: Record<string, string> = { upload: '폴더 업로드', zip: 'ZIP', paste: '붙여넣기', github: 'GitHub', sample: '샘플' }
 
 export default function ImportPage() {
@@ -82,7 +85,16 @@ export default function ImportPage() {
   const [samples, setSamples] = useState<SampleInfo[]>([])
   const [recent, setRecent] = useState<ProjectSummary[]>([])
   const [paste, setPaste] = useState('')
-  const [gh, setGh] = useState({ url: '', branch: '' })
+  const [gh, setGh] = useState(() => {
+    const saved = localStorage.getItem(GH_TOKEN_KEY) ?? ''
+    return { url: '', branch: '', token: saved, remember: !!saved, showToken: false }
+  })
+  const runGithub = () => {
+    const token = gh.token.trim()
+    if (gh.remember && token) localStorage.setItem(GH_TOKEN_KEY, token)
+    else localStorage.removeItem(GH_TOKEN_KEY)
+    void runServer(() => api.github(gh.url.trim(), gh.branch.trim(), token))
+  }
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState<{ phase: string; ratio?: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -227,12 +239,24 @@ export default function ImportPage() {
             </div>
 
             <div className="panel import-card">
-              <h3>GitHub 공개 저장소</h3>
+              <h3>GitHub 저장소</h3>
               <input className="text" placeholder="https://github.com/소유자/저장소" value={gh.url} onChange={(e) => setGh({ ...gh, url: e.target.value })} />
               <input className="text" placeholder="브랜치 (비우면 기본 브랜치)" value={gh.branch} onChange={(e) => setGh({ ...gh, branch: e.target.value })} />
-              <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={!online || !gh.url.trim() || !!busy}
-                onClick={() => void runServer(() => api.github(gh.url.trim(), gh.branch.trim()))}>저장소 분석하기 →</button>
-              <div className="small muted">서버가 GitHub에서 ZIP을 내려받아 분석합니다. 비공개 저장소는 아직 지원하지 않습니다.</div>
+              <div className="gh-token">
+                <input className="text" type={gh.showToken ? 'text' : 'password'} autoComplete="off" spellCheck={false}
+                  placeholder="비공개 저장소 토큰 (공개 저장소는 비워 두세요)" value={gh.token} onChange={(e) => setGh({ ...gh, token: e.target.value })} />
+                <button type="button" className="btn small ghost" onClick={() => setGh({ ...gh, showToken: !gh.showToken })}>{gh.showToken ? '숨기기' : '보기'}</button>
+              </div>
+              <label className="small gh-remember">
+                <input type="checkbox" checked={gh.remember} onChange={(e) => setGh({ ...gh, remember: e.target.checked })} /> 이 브라우저에 토큰 기억
+              </label>
+              <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={!online || !gh.url.trim() || !!busy} onClick={runGithub}>저장소 분석하기 →</button>
+              <div className="small muted">
+                서버가 GitHub에서 ZIP을 내려받아 분석합니다. 비공개 저장소는{' '}
+                <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained 토큰</a>을
+                만들어 넣으세요 (해당 저장소만 선택, 권한은 <b>Contents: Read-only</b>, 짧은 만료 기간 권장).
+                토큰은 내려받을 때 한 번만 쓰고 서버에 저장하지 않습니다.
+              </div>
             </div>
 
             <div className="panel import-card">

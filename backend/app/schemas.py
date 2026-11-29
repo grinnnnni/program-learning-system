@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 Layer = Literal["VIEW", "CLIENT", "CONTROLLER", "SERVICE", "MAPPER", "DATABASE", "DOMAIN", "CONFIG", "OTHER"]
 SymbolKind = Literal[
@@ -160,6 +160,8 @@ class PasteRequest(BaseModel):
 class GithubRequest(BaseModel):
     url: str = Field(max_length=500)
     branch: str | None = Field(default=None, max_length=200)
+    # 비공개 저장소용 개인 액세스 토큰. 내려받을 때 한 번만 쓰고 저장 · 로그 · 응답에 남기지 않는다.
+    token: SecretStr | None = Field(default=None, max_length=255)
 
 
 class ProjectSummary(BaseModel):

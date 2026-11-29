@@ -59,16 +59,32 @@ def parse_github(url: str) -> tuple[str, str, str | None] | None:
     return (m.group(1), m.group(2), m.group(3)) if m else None
 
 
-def download_github(owner: str, repo: str, branch: str | None) -> Items:
-    """공개 저장소의 ZIP 아카이브를 내려받는다 (크기 제한)."""
+def download_github(owner: str, repo: str, branch: str | None, token: str | None = None) -> Items:
+    """저장소 ZIP 아카이브를 내려받는다 (크기 제한). token이 있으면 비공개 저장소도 받는다.
+
+    token은 Authorization 헤더로만 보낸다 (URL · DB · 로그 · 오류 메시지에 넣지 않는다).
+    GitHub는 내려받기용 주소(codeload)로 리다이렉트하는데, httpx는 다른 호스트로 갈 때 Authorization 헤더를 떼어 낸다.
+    """
     ref = f"/{branch}" if branch else ""
     url = f"https://api.github.com/repos/{owner}/{repo}/zipball{ref}"
+    headers = {"User-Agent": "codeflow-analyzer", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     buf = bytearray()
-    with httpx.Client(follow_redirects=True, timeout=60, headers={"User-Agent": "codeflow-analyzer"}) as client:
+    with httpx.Client(follow_redirects=True, timeout=60, headers=headers) as client:
         with client.stream("GET", url) as r:
+            if r.status_code == 401:
+                raise ValueError("GitHub 토큰이 올바르지 않거나 만료되었습니다.")
+            if r.status_code == 403:
+                raise ValueError("GitHub가 요청을 거절했습니다. 토큰에 이 저장소의 Contents 읽기 권한이 있는지, 요청 한도를 넘지 않았는지 확인하세요.")
             if r.status_code == 404:
-                raise ValueError("저장소를 찾을 수 없습니다. 공개 저장소인지, 주소와 브랜치가 맞는지 확인하세요.")
-            r.raise_for_status()
+                raise ValueError(
+                    "저장소를 찾을 수 없습니다. 주소와 브랜치를 확인하세요. 비공개 저장소라면 이 저장소에 접근할 수 있는 토큰이 필요합니다."
+                    if not token else
+                    "저장소를 찾을 수 없습니다. 주소 · 브랜치가 맞는지, 토큰에 이 저장소 접근 권한(Contents: Read)이 있는지 확인하세요."
+                )
+            if r.status_code >= 400:
+                raise ValueError(f"GitHub에서 저장소를 내려받지 못했습니다 (HTTP {r.status_code}).")
             for chunk in r.iter_bytes():
                 buf.extend(chunk)
                 if len(buf) > settings.max_archive_bytes:
@@ -76,7 +92,7 @@ def download_github(owner: str, repo: str, branch: str | None) -> Items:
     return read_zip(bytes(buf))
 
 
-def run_analysis(project_id: int, items: Items | None = None, github: tuple[str, str, str | None] | None = None) -> None:
+def run_analysis(project_id: int, items: Items | None = None, github: tuple[str, str, str | None, str | None] | None = None) -> None:
     """백그라운드 실행. items가 없으면 DB에 저장된 파일로 재분석한다."""
     db = SessionLocal()
     try:

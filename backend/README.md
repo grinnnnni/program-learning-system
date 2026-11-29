@@ -45,7 +45,7 @@ python -m pytest -q
 | POST | `/projects/samples/{id}` | 샘플 분석 |
 | POST | `/projects/upload` | 폴더/파일(+`paths`) 또는 `.zip` 업로드 (multipart) |
 | POST | `/projects/paste` | 붙여넣은 파일들 분석 (JSON) |
-| POST | `/projects/github` | 공개 GitHub 저장소 ZIP을 내려받아 분석 |
+| POST | `/projects/github` | GitHub 저장소 ZIP을 내려받아 분석 (`token`을 주면 비공개 저장소도) |
 | GET | `/projects/{id}` | 상태: `PENDING` · `RUNNING` · `DONE` · `FAILED` |
 | GET | `/projects/{id}/analysis` | 화면용 분석 결과 전체 (파일 내용 포함) |
 | POST | `/projects/{id}/analyze` | 저장된 파일로 다시 분석 |
@@ -83,4 +83,4 @@ tests/                  분석기 · API 테스트
 
 - 정적 분석이라 리플렉션, 동적 import, 런타임에 결정되는 URL·빈은 추적하지 못한다. 업무 흐름은 "자동 추정 초안"이다.
 - 인터페이스 구현체가 여러 개면 인터페이스 메서드까지만 연결한다.
-- GitHub은 공개 저장소만 지원한다 (토큰 연동은 후속 단계).
+- 비공개 GitHub 저장소는 요청에 개인 액세스 토큰(`token`)을 함께 보낸다. 토큰은 내려받을 때 Authorization 헤더로만 쓰고 DB · 로그 · 응답에 남기지 않는다. Fine-grained 토큰(해당 저장소만, Contents: Read-only)을 권장한다.

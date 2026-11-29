@@ -98,3 +98,37 @@ def test_projects_are_separated_by_browser(client):
     assert client.delete(f"/api/v1/projects/{pid}", headers=bob).status_code == 404
     assert client.get(f"/api/v1/projects/{pid}/analysis", headers=alice).status_code == 200
     assert client.delete(f"/api/v1/projects/{pid}", headers=alice).status_code == 204
+
+
+def test_github_token_is_used_but_never_stored(client, monkeypatch):
+    """비공개 저장소 토큰: 내려받기에만 전달되고, 응답 · DB · 오류 메시지에 남지 않는다."""
+    from app import models
+    from app.db import SessionLocal
+    from app.services import projects as svc
+
+    secret = "github_pat_TEST_SECRET_0123456789"
+    seen = {}
+
+    def fake_download(owner, repo, branch, token=None):
+        seen.update(owner=owner, repo=repo, branch=branch, token=token)
+        return [("src/A.java", b"public class A { void run() {} }")]
+
+    monkeypatch.setattr(svc, "download_github", fake_download)
+    r = client.post("/api/v1/projects/github", json={"url": "https://github.com/me/private-repo", "token": secret})
+    assert r.status_code == 202 and secret not in r.text
+    pid = r.json()["id"]
+    assert seen == {"owner": "me", "repo": "private-repo", "branch": None, "token": secret}
+    assert client.get(f"/api/v1/projects/{pid}").json()["status"] == "DONE"
+    with SessionLocal() as db:
+        p = db.get(models.Project, pid)
+        assert secret not in repr((p.name, p.source_url, p.error, p.stats))
+    assert secret not in client.get(f"/api/v1/projects/{pid}/analysis").text
+
+    # 실패해도 오류 메시지에 토큰이 들어가지 않는다
+    def failing(owner, repo, branch, token=None):
+        raise ValueError("GitHub 토큰이 올바르지 않거나 만료되었습니다.")
+
+    monkeypatch.setattr(svc, "download_github", failing)
+    pid2 = client.post("/api/v1/projects/github", json={"url": "https://github.com/me/private-repo", "token": secret}).json()["id"]
+    body = client.get(f"/api/v1/projects/{pid2}").json()
+    assert body["status"] == "FAILED" and secret not in str(body)
