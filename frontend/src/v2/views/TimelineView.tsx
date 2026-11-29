@@ -1,9 +1,10 @@
 // Execution Timeline (실행 흐름 관점): 실행 순서별 현재 라인 · 호출 스택 · 변수 · 조건 결과
+import { scenariosOf } from '../autoScenario.ts'
 import { useV2 } from '../store.ts'
 import { fileName, type ViewProps } from './shared.ts'
 
 export default function TimelineView({ project: p, feature: f, onPick, mode }: ViewProps) {
-  const scenarios = p.scenarios[f.id] ?? []
+  const scenarios = scenariosOf(p, f)
   const scenarioId = useV2((s) => s.scenarioId)
   const storeStep = useV2((s) => s.step)
   const setStep = useV2((s) => s.setStep)
@@ -14,8 +15,8 @@ export default function TimelineView({ project: p, feature: f, onPick, mode }: V
     return (
       <div className="empty">
         <div className="simulated" style={{ marginBottom: 8 }}>모의 실행</div>
-        <div>이 업무에는 준비된 실행 시나리오가 없습니다.</div>
-        <div className="small" style={{ marginTop: 6 }}>초기 버전은 준비된 예제의 모의 실행만 지원합니다. 실제 실행 추적은 격리된 샌드박스 도입 후 제공됩니다.</div>
+        <div>이 업무에서 따라갈 호출 순서를 찾지 못했습니다.</div>
+        <div className="small" style={{ marginTop: 6 }}>업무 기능의 진입점에서 이어지는 함수 호출이 있어야 실행 순서를 만들 수 있습니다.</div>
       </div>
     )
   }
@@ -32,7 +33,7 @@ export default function TimelineView({ project: p, feature: f, onPick, mode }: V
   return (
     <div className="timeline" style={{ minHeight: mode === 'full' ? 520 : 0 }}>
       <div className="seq-legend">
-        <span className="simulated">⚠ 모의 실행 (준비된 시나리오 · 실제 실행 아님)</span>
+        <span className="simulated">{sc?.auto ? '⚠ 모의 실행 (코드 구조로 자동 생성 · 실제 실행 아님)' : '⚠ 모의 실행 (준비된 시나리오 · 실제 실행 아님)'}</span>
         <span className="chips">
           {scenarios.map((s) => (
             <button key={s.id} className={`subtab ${s.id === sc?.id ? 'active' : ''}`} onClick={() => setStep(s.id, null)} title={s.description}>{s.name}</button>

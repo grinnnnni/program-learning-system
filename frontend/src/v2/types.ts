@@ -109,7 +109,7 @@ export interface ExecStep {
   note: string
   cond?: { expr: string; result: boolean }
 }
-export interface ExecScenario { id: string; name: string; description: string; steps: ExecStep[] }
+export interface ExecScenario { id: string; name: string; description: string; steps: ExecStep[]; /** 코드 구조로 자동 생성 (작성된 시나리오가 없을 때) */ auto?: boolean }
 
 export interface Project {
   /** 서버(FastAPI)에 저장된 프로젝트 id. 브라우저에서만 분석한 경우 없음 */

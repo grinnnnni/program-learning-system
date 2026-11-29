@@ -1,5 +1,6 @@
 // 업무 흐름도 (업무 흐름 관점): 요청이 어떤 업무 규칙을 거쳐 결과에 도달하는가
 import { useMemo, useState } from 'react'
+import { scenariosOf } from '../autoScenario.ts'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
 import { useV2 } from '../store.ts'
 import { fileName, selOverlaps, type ViewProps } from './shared.ts'
@@ -22,7 +23,7 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
 
   const execNode = useMemo(() => {
     if (step === null || !scenarioId) return null
-    const sc = p.scenarios[f.id]?.find((s) => s.id === scenarioId)
+    const sc = scenariosOf(p, f).find((s) => s.id === scenarioId)
     const id = sc?.steps[step]?.nodeId
     return id && flow.nodes.some((n) => n.id === id) ? id : null
   }, [step, scenarioId, p, f, flow])

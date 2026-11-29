@@ -1,5 +1,6 @@
 // Call Flow Analyzer (실행 흐름 관점): 실제 코드가 어떤 순서로 호출되는가 — 시퀀스 다이어그램
 import { useMemo, useState } from 'react'
+import { scenariosOf } from '../autoScenario.ts'
 import { buildSequence } from '../sequence.ts'
 import { useV2 } from '../store.ts'
 import { LAYER_INFO } from '../types.ts'
@@ -14,7 +15,7 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
 
   const execSym = useMemo(() => {
     if (step === null || !scenarioId) return null
-    return p.scenarios[f.id]?.find((s) => s.id === scenarioId)?.steps[step]?.symbolId ?? null
+    return scenariosOf(p, f).find((s) => s.id === scenarioId)?.steps[step]?.symbolId ?? null
   }, [p, f, scenarioId, step])
 
   const colW = mode === 'full' ? 180 : 150

@@ -10,6 +10,7 @@ import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import type { PickTarget } from '../views/shared.ts'
 import { lineLinks } from '../explain.ts'
+import { scenariosOf } from '../autoScenario.ts'
 import { useV2 } from '../store.ts'
 import { LAYER_INFO } from '../types.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
@@ -43,7 +44,7 @@ export default function WorkspacePage() {
 
   const execStep = useMemo(() => {
     if (!p || !f || step === null || !scenarioId) return null
-    return p.scenarios[f.id]?.find((s) => s.id === scenarioId)?.steps[step] ?? null
+    return scenariosOf(p, f).find((s) => s.id === scenarioId)?.steps[step] ?? null
   }, [p, f, scenarioId, step])
 
   const highlights: Highlight[] = useMemo(() => {
