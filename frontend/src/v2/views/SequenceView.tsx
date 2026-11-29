@@ -1,0 +1,118 @@
+// Call Flow Analyzer (실행 흐름 관점): 실제 코드가 어떤 순서로 호출되는가 — 시퀀스 다이어그램
+import { useMemo, useState } from 'react'
+import { buildSequence } from '../sequence.ts'
+import { useV2 } from '../store.ts'
+import { LAYER_INFO } from '../types.ts'
+import { selOverlaps, type ViewProps } from './shared.ts'
+
+export default function SequenceView({ project: p, feature: f, onPick, mode }: ViewProps) {
+  const [hideDomain, setHideDomain] = useState(true)
+  const sel = useV2((s) => s.sel)
+  const scenarioId = useV2((s) => s.scenarioId)
+  const step = useV2((s) => s.step)
+  const seq = useMemo(() => buildSequence(p, f, { hideDomain }), [p, f, hideDomain])
+
+  const execSym = useMemo(() => {
+    if (step === null || !scenarioId) return null
+    return p.scenarios[f.id]?.find((s) => s.id === scenarioId)?.steps[step]?.symbolId ?? null
+  }, [p, f, scenarioId, step])
+
+  const colW = mode === 'full' ? 180 : 150
+  const pad = 16
+  const headH = 52
+  const rowH = mode === 'full' ? 40 : 36
+  const topOff = 16 // 위쪽 박스 위에 «인터페이스» 표기 공간
+  const topY = headH + topOff + 22
+  const n = seq.participants.length
+  const width = pad * 2 + n * colW
+  const height = topY + seq.messages.length * rowH + 16 + headH + 10
+  const cx = (key: string) => pad + seq.participants.findIndex((x) => x.key === key) * colW + colW / 2
+  const rowY = (i: number) => topY + i * rowH + rowH / 2
+
+  const isSel = (i: number) => {
+    const m = seq.messages[i]
+    if (m.kind === 'return') return false
+    if (sel.symbolId && m.symbolId === sel.symbolId && !sel.line) return true
+    return sel.ranges.length > 0 && selOverlaps(sel, m.range)
+  }
+  // 호출 메시지에만 순번을 붙인다
+  const callNos = useMemo(
+    () => seq.messages.map((m, i) => (m.kind === 'return' ? null : seq.messages.slice(0, i + 1).filter((x) => x.kind !== 'return').length)),
+    [seq],
+  )
+
+  const box = (y: number) => seq.participants.map((pt) => {
+    const info = LAYER_INFO[pt.layer]
+    const x = cx(pt.key) - (colW - 18) / 2
+    return (
+      <g key={pt.key + y} style={{ cursor: pt.symbolId ? 'pointer' : 'default' }} onClick={() => {
+        const s = p.symbols.find((x2) => x2.id === pt.symbolId)
+        if (s?.file) onPick({ ranges: [{ file: s.file, start: s.start, end: s.kind === 'file' ? s.start : s.end }], symbolId: s.id, label: pt.name })
+      }}>
+        <rect x={x} y={y} width={colW - 18} height={headH - 8} rx={7} fill={info.bg} stroke={info.dark} strokeWidth={1.4} />
+        <text x={cx(pt.key)} y={y + 18} textAnchor="middle" fontSize={12.5} fontWeight={700} fill={info.color}>{pt.title}</text>
+        <text x={cx(pt.key)} y={y + 33} textAnchor="middle" fontSize={11} fontFamily="var(--mono)" fill="#374151">{pt.name.length > 22 ? pt.name.slice(0, 21) + '…' : pt.name}</text>
+        {pt.iface && <text x={cx(pt.key)} y={y - 3} textAnchor="middle" fontSize={10} fill="#6b7280">«{pt.iface}» 구현체</text>}
+      </g>
+    )
+  })
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1 }}>
+      <div className="seq-legend">
+        <span><b style={{ color: '#1f2430' }}>──▶</b> 호출</span>
+        <span><b style={{ color: '#6b7280' }}>┄┄▷</b> 반환</span>
+        <span><b style={{ color: '#9ca3af' }}>▮</b> 실행 중(활성화)</span>
+        <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <input type="checkbox" checked={hideDomain} onChange={(e) => setHideDomain(e.target.checked)} /> VO getter/setter 숨기기
+        </label>
+        <span>조건 분기와 관계없이 소스 순서대로 모든 호출 경로를 표시합니다. 화살표를 누르면 호출 위치로 이동합니다.</span>
+      </div>
+      <div className="seq-wrap">
+        <svg width={width} height={height} style={{ display: 'block', minWidth: width }}>
+          <defs>
+            <marker id="arr-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2430" /></marker>
+            <marker id="arr-ret" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10" fill="none" stroke="#6b7280" strokeWidth="1.5" /></marker>
+          </defs>
+          {seq.participants.map((pt) => (
+            <line key={pt.key} x1={cx(pt.key)} x2={cx(pt.key)} y1={headH + topOff + 4} y2={height - headH - 4} stroke="#cbd2dc" strokeDasharray="4 4" />
+          ))}
+          {seq.activations.map((a, i) => (
+            <rect key={i} x={cx(a.participant) - 5 + a.level * 6} y={rowY(a.start) - 6} width={10} height={(a.end - a.start) * rowH + 12} fill="#e5e7eb" stroke="#9ca3af" strokeWidth={1} />
+          ))}
+          {seq.messages.map((m, i) => {
+            const y = rowY(i)
+            const x1 = cx(m.from)
+            const x2 = cx(m.to)
+            const selected = isSel(i)
+            const exec = execSym && m.symbolId === execSym && m.kind !== 'return'
+            const no = callNos[i]
+            const cls = `seq-msg ${selected ? 'sel' : ''} ${exec ? 'exec' : ''}`
+            const pick = () => onPick({ ranges: [m.range], symbolId: m.symbolId ?? null, label: m.label, focus: m.range })
+            if (m.kind === 'self') {
+              return (
+                <g key={m.id} className={cls} onClick={pick}>
+                  <rect className="seq-hit" x={0} y={y - rowH / 2} width={width} height={rowH} fill="transparent" />
+                  <path d={`M${x1 + 5},${y - 8} H${x1 + 42} V${y + 8} H${x1 + 12}`} fill="none" stroke="#1f2430" strokeWidth={1.4} markerEnd="url(#arr-call)" />
+                  <text x={x1 + 48} y={y + 3} fontSize={11.5} fontFamily="var(--mono)" fill="#1f2430">{no}. {m.label}</text>
+                </g>
+              )
+            }
+            const dir = x2 > x1 ? 1 : -1
+            return (
+              <g key={m.id} className={cls} onClick={pick}>
+                <rect className="seq-hit" x={0} y={y - rowH / 2} width={width} height={rowH} fill="transparent" />
+                <line x1={x1 + dir * 6} x2={x2 - dir * 7} y1={y} y2={y} stroke={m.kind === 'return' ? '#6b7280' : '#1f2430'} strokeWidth={1.4} strokeDasharray={m.kind === 'return' ? '5 4' : undefined} markerEnd={m.kind === 'return' ? 'url(#arr-ret)' : 'url(#arr-call)'} />
+                <text x={(x1 + x2) / 2} y={y - 6} textAnchor="middle" fontSize={11.5} fontFamily={m.kind === 'return' ? undefined : 'var(--mono)'} fill={m.kind === 'return' ? '#6b7280' : '#1f2430'}>
+                  {no ? `${no}. ` : ''}{m.label}
+                </text>
+              </g>
+            )
+          })}
+          {box(topOff + 4)}
+          {box(height - headH - 2)}
+        </svg>
+      </div>
+    </div>
+  )
+}

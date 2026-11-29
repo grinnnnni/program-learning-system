@@ -1,0 +1,129 @@
+// 코드 탐색 화면 (3분할): 탐색기 + 코드 | 시각화(세 관점 전환) | 하단 학습 상세
+import { useEffect, useMemo } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
+import MaxPanel from '../../common/MaxPanel.tsx'
+import Split from '../../common/Split.tsx'
+import Topbar from '../../common/Topbar.tsx'
+import DetailPanel from '../components/DetailPanel.tsx'
+import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
+import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
+import type { PickTarget } from '../views/shared.ts'
+import { lineLinks } from '../explain.ts'
+import { useV2 } from '../store.ts'
+import { LAYER_INFO } from '../types.ts'
+import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
+import { PROJECT_ONLY, useProjectFeature } from './useProject.ts'
+
+export default function WorkspacePage() {
+  const { project: p, feature: f } = useProjectFeature()
+  const st = useV2()
+  const { sel, openFile, reveal, view, scenarioId, step, history, histIdx, explorerOpen } = st
+  const navigate = useNavigate()
+  // 업무 계층 단계 → 문법 학습 탭에서 그 단계의 코드 · 함수 흐름 보기
+  const onViewPick = (t: PickTarget) => {
+    st.pick(t)
+    if (t.toSyntax) navigate('/v2/syntax')
+  }
+  const toSyntax = (l: LayerStep) => {
+    st.pick({ ranges: l.ranges, symbolId: l.first, label: `${LAYER_INFO[l.layer].title} 계층` })
+    navigate('/v2/syntax')
+  }
+
+  // 처음 들어왔을 때 열린 파일이 없으면 업무의 진입점(Controller)을 연다
+  useEffect(() => {
+    if (!p || openFile) return
+    const entry = f ? p.symbols.find((s) => s.id === f.entry) : undefined
+    const file = entry?.file ?? p.files[0]?.path
+    if (file) st.open(file, entry?.start ?? 1)
+  }, [p, f, openFile]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const file = p?.files.find((x) => x.path === openFile) ?? null
+  const chainFiles = useMemo(() => new Set(f && p ? f.chain.map((id) => p.symbols.find((s) => s.id === id)?.file).filter(Boolean) as string[] : []), [p, f])
+
+  const execStep = useMemo(() => {
+    if (!p || !f || step === null || !scenarioId) return null
+    return p.scenarios[f.id]?.find((s) => s.id === scenarioId)?.steps[step] ?? null
+  }, [p, f, scenarioId, step])
+
+  const highlights: Highlight[] = useMemo(() => {
+    if (!file) return []
+    const hs: Highlight[] = sel.ranges.filter((r) => r.file === file.path).map((r) => ({ start: r.start, end: r.end, kind: sel.conceptId ? 'concept' : 'range' }))
+    if (execStep && execStep.file === file.path) hs.push({ start: execStep.line, end: execStep.line, kind: 'exec' })
+    return hs
+  }, [sel, file, execStep])
+
+  if (!p) return null
+
+  const onLineClick = (line: number, opts: { ctrl: boolean }) => {
+    if (!file) return
+    if (opts.ctrl) {
+      const target = lineLinks(p, file.path, line).callees[0]?.target
+      if (target?.file) { st.pick({ ranges: [{ file: target.file, start: target.start, end: target.end }], symbolId: target.id }); return }
+    }
+    st.pickLine(file.path, line)
+  }
+
+  const currentLayer = file?.layer
+
+  return (
+    <div className="app">
+      <Topbar tab="biz" right={<Link className="btn small" to="/v2/overview" title="업무 구조 화면으로">← 업무 구조</Link>}>
+        <b title={f?.http ? `${f.http.method} ${f.http.path}` : undefined}>{f?.name ?? '코드 탐색'}</b>
+        {f?.http && <span className="mono small crumb-sub">{f.http.method} {f.http.path}</span>}
+      </Topbar>
+
+      {f && (
+        <LayerBar project={p} feature={f} current={currentLayer} hint="누르면 문법 학습 탭에서 이 단계의 코드와 함수 흐름을 봅니다" onPick={toSyntax}>
+          {p.features.length > 1 && (
+            <select className="feature-select" value={f.id} onChange={(e) => st.setFeature(e.target.value)}>
+              {p.features.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          )}
+        </LayerBar>
+      )}
+
+      <Split id="ws-body" dir="column" className="ws-body" initial={[70, 30]} min={[220, 110]}>
+        <div className="ws-row">
+        {!explorerOpen && <ExplorerRail />}
+        <Split id="ws-top" className="ws-top" initial={explorerOpen ? [210, 640, 580] : [640, 580]} min={explorerOpen ? [130, 300, 280] : [300, 280]}>
+          {explorerOpen && <Explorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={(path) => st.open(path)} />}
+
+          <MaxPanel title="코드" className="panel col">
+            <div className="navbar">
+              <button className="btn small ghost" disabled={histIdx <= 0} onClick={st.back} title="뒤로 (이동 이력)">◀</button>
+              <button className="btn small ghost" disabled={histIdx >= history.length - 1} onClick={st.forward} title="앞으로">▶</button>
+              <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
+              {file && <span className="badge" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }}>{LAYER_INFO[file.layer].title}</span>}
+              {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
+            </div>
+            <div className="grow">
+              {file ? (
+                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} />
+              ) : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
+            </div>
+            <div className="small muted" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · <b>Ctrl+클릭</b>: 호출 대상 파일로 이동 · ◀ ▶: 이동 이력</div>
+          </MaxPanel>
+
+          <MaxPanel title="시각화" className="panel col">
+            {f ? (
+              <>
+                <PerspectiveBar view={view} onChange={st.setView} compact />
+                <div className="grow" style={{ display: 'flex', flexDirection: 'column', overflow: view === 'arch' ? 'auto' : 'hidden' }}>
+                  <ViewHost view={view} project={p} feature={f} mode="panel" onPick={onViewPick} />
+                </div>
+              </>
+            ) : (
+              <div className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
+                <ViewHost view="project" project={p} feature={PROJECT_ONLY} mode="panel" onPick={st.pick} />
+              </div>
+            )}
+          </MaxPanel>
+        </Split>
+        </div>
+
+        {f ? <DetailPanel project={p} feature={f} /> : <div className="panel empty">업무 기능이 없습니다.</div>}
+      </Split>
+    </div>
+  )
+}

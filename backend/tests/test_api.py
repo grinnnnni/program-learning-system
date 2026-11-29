@@ -1,0 +1,82 @@
+"""API 흐름 검증: 등록 → (백그라운드) 분석 → 상태 → 결과 · 파일 · 심볼 검색 · 삭제"""
+import io
+import zipfile
+
+import pytest
+from fastapi.testclient import TestClient
+
+from .conftest import FULLSTACK_SAMPLE, load_dir
+
+
+@pytest.fixture(scope="module")
+def client():
+    from app.db import Base, engine
+    from app.main import app
+
+    Base.metadata.drop_all(engine)
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health(client):
+    r = client.get("/api/v1/health")
+    assert r.status_code == 200
+    assert set(r.json()["parsers"]) >= {"java", "typescript", "tsx", "javascript"}
+
+
+def test_sample_project(client):
+    samples = client.get("/api/v1/projects/samples").json()
+    assert samples[0]["id"] == "fullstack-users"
+    r = client.post("/api/v1/projects/samples/fullstack-users")
+    assert r.status_code == 202
+    pid = r.json()["id"]
+    # TestClient는 응답 후 백그라운드 작업을 끝까지 실행한다
+    s = client.get(f"/api/v1/projects/{pid}").json()
+    assert s["status"] == "DONE", s
+    a = client.get(f"/api/v1/projects/{pid}/analysis").json()
+    assert a["id"] == pid
+    assert any(f["path"] == "frontend/src/pages/SignupPage.tsx" and "handleSubmit" in f["content"] for f in a["files"])
+    assert len(a["features"]) == 2
+    assert a["calls"][0].keys() >= {"from", "to", "line", "text"}
+    found = client.get(f"/api/v1/projects/{pid}/symbols", params={"q": "register"}).json()
+    assert any(x["name"] == "register" for x in found)
+    files = client.get(f"/api/v1/projects/{pid}/files").json()
+    detail = client.get(f"/api/v1/projects/{pid}/files/{files[0]['id']}").json()
+    assert detail["content"]
+
+
+def test_upload_folder_and_zip(client):
+    items = load_dir(FULLSTACK_SAMPLE)
+    # 폴더 업로드: 파일 + 상대 경로 (node_modules는 서버에서도 제외)
+    files = [("files", (p.rsplit("/", 1)[-1], data)) for p, data in items] + [("files", ("x.js", b"junk"))]
+    paths = [f"myapp/{p}" for p, _ in items] + ["myapp/node_modules/x/x.js"]
+    r = client.post("/api/v1/projects/upload", files=files, data={"paths": paths, "name": "myapp"})
+    assert r.status_code == 202
+    s = client.get(f"/api/v1/projects/{r.json()['id']}").json()
+    assert s["status"] == "DONE" and s["stats"]["files"] == len(items) and s["stats"]["skipped"] == 1
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for p, data in items:
+            zf.writestr(f"repo-main/{p}", data)
+    r = client.post("/api/v1/projects/upload", files=[("files", ("repo.zip", buf.getvalue()))], data={"name": "repo"})
+    s = client.get(f"/api/v1/projects/{r.json()['id']}").json()
+    assert s["source"] == "zip" and s["status"] == "DONE" and s["stats"]["features"] == 2
+
+
+def test_paste_and_reanalyze_and_delete(client):
+    body = {"name": "붙여넣기", "files": [
+        {"path": "routes.js", "content": "const express = require('express')\nconst app = express()\napp.get('/ping', (req, res) => { res.json({ ok: true }) })\n"},
+    ]}
+    pid = client.post("/api/v1/projects/paste", json=body).json()["id"]
+    a = client.get(f"/api/v1/projects/{pid}/analysis").json()
+    assert a["features"][0]["http"] == {"method": "GET", "path": "/ping"}
+    assert client.post(f"/api/v1/projects/{pid}/analyze").status_code == 202
+    assert client.get(f"/api/v1/projects/{pid}").json()["status"] == "DONE"
+    assert client.delete(f"/api/v1/projects/{pid}").status_code == 204
+    assert client.get(f"/api/v1/projects/{pid}").status_code == 404
+
+
+def test_github_validation(client):
+    r = client.post("/api/v1/projects/github", json={"url": "https://example.com/x"})
+    assert r.status_code == 400
