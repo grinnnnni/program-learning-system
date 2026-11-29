@@ -144,8 +144,8 @@ export default function DiView({ project: p, feature: f, onPick, mode }: ViewPro
         const viaIface = d.to !== prov.id
         const on = selId ? selId === d.from || selId === prov.id : true
         nodes.push({ id, type: 'diamond', origin: C, position: { x: midX, y: 30 - (k % 2) * 70 }, data: { label: `${INJ_KO[d.injection ?? 'field']}\n${type}${viaIface ? ' 타입' : ''}`, state: on ? (selId ? 'sel' : '') : 'dim' } })
-        edges.push({ id: `${id}-a`, source: prov.id, sourceHandle: 'top-out', target: id, targetHandle: 'in', type: 'straight', style: { stroke: '#1f2430', strokeWidth: 2, strokeDasharray: '8 6', opacity: on ? 1 : 0.2 } })
-        edges.push({ id: `${id}-b`, source: id, sourceHandle: 'out', target: d.from, targetHandle: 'top-in', type: 'straight', style: { stroke: '#1f2430', strokeWidth: 2.2, opacity: on ? 1 : 0.2 }, markerEnd: { type: MarkerType.ArrowClosed, color: '#1f2430', width: 18, height: 18 } })
+        edges.push({ id: `${id}-a`, source: prov.id, sourceHandle: 'top-out', target: id, targetHandle: 'in', type: 'straight', style: { stroke: on && selId ? '#ea580c' : '#1f2430', strokeWidth: on && selId ? 3 : 2, strokeDasharray: '8 6', opacity: on ? 1 : 0.2 }, animated: on && !!selId })
+        edges.push({ id: `${id}-b`, source: id, sourceHandle: 'out', target: d.from, targetHandle: 'top-in', type: 'straight', style: { stroke: on && selId ? '#ea580c' : '#1f2430', strokeWidth: on && selId ? 3.2 : 2.2, opacity: on ? 1 : 0.2 }, markerEnd: { type: MarkerType.ArrowClosed, color: on && selId ? '#ea580c' : '#1f2430', width: 18, height: 18 } })
         k++
       })
     })

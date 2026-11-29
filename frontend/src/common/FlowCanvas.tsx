@@ -75,13 +75,21 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
     return layeredLayout(nodes.map((n) => n.id), edges, { xGap: 290, yGap: 150 })
   }, [nodes, edges])
 
+  // 강조 대상: 선택한 단계(주황) + 실행 중 단계(초록, 우선). 강조가 있으면 나머지는 흐리게
+  const hl = useMemo(() => {
+    const s = new Set(activeIds ?? [])
+    if (execId) s.add(execId)
+    return s
+  }, [activeIds, execId])
+  const dim = dimOthers !== false && hl.size > 0
+
   const rfNodes: Node<BizData>[] = useMemo(() => nodes.map((n) => {
     let state: BizData['state'] = 'none'
     if (execId === n.id) state = 'exec'
     else if (activeIds?.has(n.id)) state = 'active'
-    else if (dimOthers && activeIds && activeIds.size > 0) state = 'dim'
+    else if (dim) state = 'dim'
     return { id: n.id, type: 'biz', position: positions[n.id], data: { spec: n, state } }
-  }), [nodes, positions, activeIds, execId, dimOthers])
+  }), [nodes, positions, activeIds, execId, dim])
 
   // 선 경로: 위로 되돌아가는 선, 사이에 다른 상자가 있는 긴 선은 상자 옆(바깥쪽)으로 돌린다
   const sides = useMemo(() => {
@@ -116,17 +124,22 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
     const kind = e.kind ?? 'normal'
     const color = EDGE_COLOR[kind]
     const route = sides.get(e.id)
+    // 강조된 상자로 들어오고 나가는 선: 굵고 진하게 + 흐르는 애니메이션 / 나머지: 흐리게
+    const touch = hl.has(e.source) || hl.has(e.target)
+    const toExec = !!execId && (e.source === execId || e.target === execId)
+    const strong = touch ? (toExec ? '#16a34a' : kind === 'normal' ? '#ea580c' : color) : color
     return {
       id: e.id, source: e.source, target: e.target, label: e.label,
       ...(route ? { sourceHandle: `${route.side}-out`, targetHandle: `${route.side}-in`, pathOptions: { offset: route.offset, borderRadius: 10 } } : { sourceHandle: 'out', targetHandle: 'in', pathOptions: { offset: 18, borderRadius: 8 } }),
       type: 'smoothstep',
-      animated: kind === 'loop',
-      style: { stroke: color, strokeWidth: 1.6, strokeDasharray: kind === 'error' ? '5 4' : undefined },
-      labelStyle: { fill: color, fontWeight: 700, fontSize: 11 },
+      animated: kind === 'loop' || touch,
+      zIndex: touch ? 1 : 0,
+      style: { stroke: strong, strokeWidth: touch ? 3 : 1.6, strokeDasharray: kind === 'error' ? '5 4' : undefined, opacity: dim && !touch ? 0.22 : 1 },
+      labelStyle: { fill: strong, fontWeight: 700, fontSize: touch ? 12 : 11, opacity: dim && !touch ? 0.35 : 1 },
       labelBgStyle: { fill: '#fff' },
-      markerEnd: { type: MarkerType.ArrowClosed, color },
+      markerEnd: { type: MarkerType.ArrowClosed, color: strong },
     }
-  }), [edges, sides])
+  }), [edges, sides, hl, dim, execId])
 
   return (
     <ReactFlow

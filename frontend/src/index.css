@@ -490,3 +490,36 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .gh-token .text { flex: 1; min-width: 0; font-family: var(--mono); }
 .gh-remember { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .sc-item.hit { background: #fffbeb; border-radius: 8px; padding: 6px 8px; margin: 2px -8px; border-bottom-color: transparent; box-shadow: inset 3px 0 0 #f5b400; }
+
+/* ---------- 다이어그램 강조 (선택: 주황 · 실행 중: 초록 · 나머지 흐리게) ---------- */
+@keyframes hl-pulse-orange {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(234, 88, 12, .35), 0 0 16px rgba(234, 88, 12, .45); }
+  50% { box-shadow: 0 0 0 7px rgba(234, 88, 12, .18), 0 0 26px rgba(234, 88, 12, .6); }
+}
+@keyframes hl-pulse-green {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(22, 163, 74, .35), 0 0 16px rgba(22, 163, 74, .45); }
+  50% { box-shadow: 0 0 0 7px rgba(22, 163, 74, .18), 0 0 26px rgba(22, 163, 74, .6); }
+}
+.fnode.active, .gnode.sel, .dnode.sel {
+  border-color: #ea580c !important; border-width: 2.5px;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, .35), 0 0 16px rgba(234, 88, 12, .45);
+  animation: hl-pulse-orange .3s ease-in-out 2;
+  transform: scale(1.05); z-index: 2; position: relative;
+}
+.fnode.exec {
+  border-color: #16a34a !important; border-width: 2.5px;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, .35), 0 0 16px rgba(22, 163, 74, .45);
+  animation: hl-pulse-green .3s ease-in-out 2;
+  transform: scale(1.05);
+}
+.fnode.dim, .gnode.dim, .dnode.dim { opacity: .35; filter: saturate(.4); }
+.react-flow__node:has(.fnode.active), .react-flow__node:has(.fnode.exec), .react-flow__node:has(.gnode.sel) { z-index: 10 !important; }
+
+.seq-msg.sel .seq-hit { fill: rgba(234, 88, 12, .14); }
+.seq-msg.exec .seq-hit { fill: rgba(22, 163, 74, .14); }
+.seq-msg.dim { opacity: .3; }
+.seq-msg.sel .seq-hit, .seq-msg.exec .seq-hit { animation: seq-blink .3s ease-in-out 2; }
+@keyframes seq-blink { 50% { fill-opacity: .2; } }
+@media (prefers-reduced-motion: reduce) {
+  .fnode.active, .fnode.exec, .gnode.sel, .dnode.sel, .seq-msg .seq-hit { animation: none !important; }
+}

@@ -1,5 +1,5 @@
 // Call Flow Analyzer (실행 흐름 관점): 실제 코드가 어떤 순서로 호출되는가 — 시퀀스 다이어그램
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { scenariosOf } from '../autoScenario.ts'
 import { buildSequence } from '../sequence.ts'
 import { useV2 } from '../store.ts'
@@ -9,6 +9,7 @@ import { selOverlaps, type ViewProps } from './shared.ts'
 export default function SequenceView({ project: p, feature: f, onPick, mode }: ViewProps) {
   const [hideDomain, setHideDomain] = useState(true)
   const sel = useV2((s) => s.sel)
+  const wrapRef = useRef<HTMLDivElement>(null)
   const scenarioId = useV2((s) => s.scenarioId)
   const step = useV2((s) => s.step)
   const seq = useMemo(() => buildSequence(p, f, { hideDomain }), [p, f, hideDomain])
@@ -58,6 +59,16 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
     )
   })
 
+  const hlIdx = seq.messages.findIndex((m, i) => (execSym && m.symbolId === execSym && m.kind !== 'return') || isSel(i))
+  const anyHl = hlIdx >= 0
+  // 강조된 호출이 보이도록 시퀀스 영역만 스크롤한다 (화면 전체를 움직이지 않음)
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (!wrap || hlIdx < 0) return
+    const y = rowY(hlIdx)
+    if (y < wrap.scrollTop + 40 || y > wrap.scrollTop + wrap.clientHeight - 40) wrap.scrollTo({ top: Math.max(0, y - wrap.clientHeight / 3), behavior: 'smooth' })
+  }, [hlIdx]) // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1 }}>
       <div className="seq-legend">
@@ -69,10 +80,12 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
         </label>
         <span>조건 분기와 관계없이 소스 순서대로 모든 호출 경로를 표시합니다. 화살표를 누르면 호출 위치로 이동합니다.</span>
       </div>
-      <div className="seq-wrap">
+      <div className="seq-wrap" ref={wrapRef}>
         <svg width={width} height={height} style={{ display: 'block', minWidth: width }}>
           <defs>
             <marker id="arr-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2430" /></marker>
+            <marker id="arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c" /></marker>
+            <marker id="arr-exec" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a" /></marker>
             <marker id="arr-ret" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10" fill="none" stroke="#6b7280" strokeWidth="1.5" /></marker>
           </defs>
           {seq.participants.map((pt) => (
@@ -88,14 +101,16 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
             const selected = isSel(i)
             const exec = execSym && m.symbolId === execSym && m.kind !== 'return'
             const no = callNos[i]
-            const cls = `seq-msg ${selected ? 'sel' : ''} ${exec ? 'exec' : ''}`
+            const cls = `seq-msg ${selected ? 'sel' : ''} ${exec ? 'exec' : ''} ${anyHl && !selected && !exec ? 'dim' : ''}`
+            const hc = exec ? '#16a34a' : selected ? '#ea580c' : null
+            const marker = exec ? 'url(#arr-exec)' : selected ? 'url(#arr-sel)' : m.kind === 'return' ? 'url(#arr-ret)' : 'url(#arr-call)'
             const pick = () => onPick({ ranges: [m.range], symbolId: m.symbolId ?? null, label: m.label, focus: m.range })
             if (m.kind === 'self') {
               return (
                 <g key={m.id} className={cls} onClick={pick}>
                   <rect className="seq-hit" x={0} y={y - rowH / 2} width={width} height={rowH} fill="transparent" />
-                  <path d={`M${x1 + 5},${y - 8} H${x1 + 42} V${y + 8} H${x1 + 12}`} fill="none" stroke="#1f2430" strokeWidth={1.4} markerEnd="url(#arr-call)" />
-                  <text x={x1 + 48} y={y + 3} fontSize={11.5} fontFamily="var(--mono)" fill="#1f2430">{no}. {m.label}</text>
+                  <path d={`M${x1 + 5},${y - 8} H${x1 + 42} V${y + 8} H${x1 + 12}`} fill="none" stroke={hc ?? '#1f2430'} strokeWidth={hc ? 3 : 1.4} markerEnd={marker} />
+                  <text x={x1 + 48} y={y + 3} fontSize={hc ? 12.5 : 11.5} fontWeight={hc ? 700 : 400} fontFamily="var(--mono)" fill={hc ?? '#1f2430'}>{no}. {m.label}</text>
                 </g>
               )
             }
@@ -103,8 +118,8 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
             return (
               <g key={m.id} className={cls} onClick={pick}>
                 <rect className="seq-hit" x={0} y={y - rowH / 2} width={width} height={rowH} fill="transparent" />
-                <line x1={x1 + dir * 6} x2={x2 - dir * 7} y1={y} y2={y} stroke={m.kind === 'return' ? '#6b7280' : '#1f2430'} strokeWidth={1.4} strokeDasharray={m.kind === 'return' ? '5 4' : undefined} markerEnd={m.kind === 'return' ? 'url(#arr-ret)' : 'url(#arr-call)'} />
-                <text x={(x1 + x2) / 2} y={y - 6} textAnchor="middle" fontSize={11.5} fontFamily={m.kind === 'return' ? undefined : 'var(--mono)'} fill={m.kind === 'return' ? '#6b7280' : '#1f2430'}>
+                <line x1={x1 + dir * 6} x2={x2 - dir * 7} y1={y} y2={y} stroke={hc ?? (m.kind === 'return' ? '#6b7280' : '#1f2430')} strokeWidth={hc ? 3 : 1.4} strokeDasharray={m.kind === 'return' ? '5 4' : undefined} markerEnd={marker} />
+                <text x={(x1 + x2) / 2} y={y - 6} textAnchor="middle" fontSize={hc ? 12.5 : 11.5} fontWeight={hc ? 700 : 400} fontFamily={m.kind === 'return' ? undefined : 'var(--mono)'} fill={hc ?? (m.kind === 'return' ? '#6b7280' : '#1f2430')}>
                   {no ? `${no}. ` : ''}{m.label}
                 </text>
               </g>

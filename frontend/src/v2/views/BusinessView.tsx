@@ -51,7 +51,6 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
           edges={flow.edges}
           activeIds={active}
           execId={execNode}
-          dimOthers={mode === 'panel'}
           onNodeClick={(id) => {
             const n = flow.nodes.find((x) => x.id === id)!
             onPick({ ranges: n.ranges, nodeId: n.id, label: n.label })

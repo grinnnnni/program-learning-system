@@ -117,11 +117,13 @@ export default function ProjectGraphView({ project: p, feature: f, onPick, mode 
       const t = PRIORITY.find((x) => e.types.has(x)) ?? [...e.types][0]
       const st = EDGE_STYLE[t]
       const on = !neighborhood || (neighborhood.has(e.from) && neighborhood.has(e.to))
+      const direct = !!current && (e.from === current || e.to === current)
       return {
         id: `${e.from}|${e.to}`, source: e.from, target: e.to, type: 'default',
-        style: { stroke: st.color, strokeDasharray: st.dash, strokeWidth: 1.6, opacity: on ? 0.95 : 0.12 },
+        style: { stroke: st.color, strokeDasharray: st.dash, strokeWidth: direct ? 3.2 : 1.6, opacity: direct ? 1 : on ? (current ? 0.45 : 0.95) : 0.1 },
+        zIndex: direct ? 1 : 0,
         markerEnd: { type: MarkerType.ArrowClosed, color: st.color },
-        animated: on && !!neighborhood && t === 'INJECTS',
+        animated: direct,
       }
     })
     return { nodes, edges }
