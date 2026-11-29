@@ -1,10 +1,10 @@
 // 하단 학습 상세: 코드 설명 | 관계 · 이동(Cross-File Navigation) | 개념 연결(Concept Mapping)
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import Split from '../../common/Split.tsx'
 import { CONCEPTS, conceptById, conceptOccurrences, PERSPECTIVE_LABEL } from '../concepts.ts'
 import { explainLine, lineLinks } from '../explain.ts'
-import { useV2 } from '../store.ts'
+import { useV2, type Selection } from '../store.ts'
 import { LAYER_INFO, type CodeRange, type Feature, type Project } from '../types.ts'
 import { fileName, overlaps } from '../views/shared.ts'
 
@@ -24,6 +24,25 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
   const bizNodes = target ? flow.nodes.filter((n) => n.ranges.some((r) => overlaps(r, r1(target.file, target.line)))) : []
   const activeConcepts = new Set(sel.conceptId ? [sel.conceptId] : exp?.concepts ?? [])
   const usedConcepts = CONCEPTS.filter((c) => occ[c.id].length > 0)
+
+  // 개념 카드: 한 번 누르면 열고(코드에서 쓰인 곳 강조), 다시 누르면 닫고 누르기 전 선택 · 파일 위치로 되돌린다
+  const before = useRef<{ sel: Selection; openFile: string | null; line: number } | null>(null)
+  const toggleConcept = (id: string, name: string) => {
+    const st = useV2.getState()
+    if (st.sel.conceptId === id) {
+      const b = before.current
+      before.current = null
+      useV2.setState(b
+        ? { sel: b.sel, openFile: b.openFile, reveal: { line: b.line, key: Date.now() } }
+        : { sel: { ...st.sel, ranges: [], conceptId: null, label: null } })
+      return
+    }
+    if (!st.sel.conceptId) {
+      const line = st.sel.line?.line ?? st.sel.ranges.find((r) => r.file === st.openFile)?.start ?? st.reveal?.line ?? 1
+      before.current = { sel: st.sel, openFile: st.openFile, line }
+    }
+    pick({ ranges: occ[id], conceptId: id, label: name })
+  }
 
   return (
     <MaxPanel title="학습 상세 (설명 · 이동 · 개념)" as="div" className="panel detail-wrap">
@@ -132,13 +151,15 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
         <div className="concept-list">
           {usedConcepts.map((c) => {
             const on = activeConcepts.has(c.id)
+            const open = sel.conceptId === c.id
             return (
-              <div key={c.id} className={`concept-card ${on ? 'active' : ''}`}>
-                <button style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }} onClick={() => pick({ ranges: occ[c.id], conceptId: c.id, label: c.name })}>
-                  <div className="cn">{c.name} <span className="badge gray">{PERSPECTIVE_LABEL[c.perspective]}</span> <span className="small muted">{occ[c.id].length}곳</span></div>
+              <div key={c.id} className={`concept-card ${on ? 'active' : ''} ${open ? 'open' : ''}`}>
+                <button style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }} aria-expanded={open}
+                  title={open ? '다시 누르면 닫고 원래 선택으로 돌아갑니다' : '누르면 설명을 열고 코드에서 쓰인 곳을 강조합니다'} onClick={() => toggleConcept(c.id, c.name)}>
+                  <div className="cn">{open ? '▾' : '▸'} {c.name} <span className="badge gray">{PERSPECTIVE_LABEL[c.perspective]}</span> <span className="small muted">{occ[c.id].length}곳</span></div>
                   <div className="cd">{c.summary}</div>
                 </button>
-                {on && (
+                {open && (
                   <>
                     <div className="cd" style={{ color: 'var(--text)', marginTop: 4 }}>{c.detail}</div>
                     <div className="occ">

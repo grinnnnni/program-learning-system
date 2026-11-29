@@ -489,3 +489,4 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .gh-token { display: flex; gap: 6px; align-items: center; }
 .gh-token .text { flex: 1; min-width: 0; font-family: var(--mono); }
 .gh-remember { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.sc-item.hit { background: #fffbeb; border-radius: 8px; padding: 6px 8px; margin: 2px -8px; border-bottom-color: transparent; box-shadow: inset 3px 0 0 #f5b400; }

@@ -9,11 +9,10 @@ import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
-import { explainLine } from '../explain.ts'
 import { useV2 } from '../store.ts'
-import { KIND_DOC, NODE_ROLE, SYNTAX_BY_ID, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
+import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
 import { buildSyntaxFlow, FN_KINDS, type SNode, type SyntaxFlow } from '../syntaxFlow.ts'
-import { LAYER_INFO, type CodeSymbol, type Project, type SourceFile } from '../types.ts'
+import { LAYER_INFO, type CodeSymbol } from '../types.ts'
 import { useProjectFeature } from './useProject.ts'
 
 const KIND_LABEL: Record<string, string> = { method: '메서드', constructor: '생성자', function: '함수', component: '컴포넌트', hook: '훅', jsfunction: '함수' }
@@ -26,7 +25,6 @@ export default function SyntaxPage() {
   const [fnPick, setFnPick] = useState<{ file: string; id: string } | null>(null)
   const [nodePick, setNodePick] = useState<{ key: string; id: string } | null>(null)
   const [sim, setSim] = useState<{ key: string; path: string[] } | null>(null)
-  const [tab, setTab] = useState<'line' | 'catalog'>('line')
 
   const fnFiles = useMemo(() => new Set(p ? p.symbols.filter((s) => FN_KINDS.has(s.kind) && s.file).map((s) => s.file) : []), [p])
   const defaultFile = useMemo(() => {
@@ -84,6 +82,17 @@ export default function SyntaxPage() {
   }, [file, node, sel.ranges, execNode])
 
   const usage = useMemo(() => (file ? syntaxUsage(file) : []), [file])
+  // 선택한 코드 줄 · 흐름도 단계에 쓰인 문법 → ③ 목록에서 강조하고 펼친다
+  const activeDocs = useMemo(() => {
+    if (!file) return [] as string[]
+    const ids = new Set<string>()
+    if (node) {
+      const k = KIND_DOC[node.kind]
+      if (k) ids.add(k)
+      for (let l = node.start; l <= Math.min(node.end, node.start + 2); l++) syntaxAt(file, l).forEach((d) => ids.add(d.id))
+    } else if (selLine) syntaxAt(file, selLine).forEach((d) => ids.add(d.id))
+    return [...ids].filter((id) => usage.some((u) => u.doc.id === id))
+  }, [file, node, selLine, usage])
   const bizFeatures = useMemo(() => (p && fn ? p.features.filter((f) => f.chain.includes(fn.id)) : []), [p, fn])
 
   if (!p) return null
@@ -94,7 +103,6 @@ export default function SyntaxPage() {
     if (!file) return
     setFnPick(null)
     setNodePick(null)
-    setTab('line')
     st.pickLine(file.path, line)
   }
   const onNodeClick = (id: string) => {
@@ -102,7 +110,6 @@ export default function SyntaxPage() {
     if (!n || !file || !fn) return
     setFnPick({ file: file.path, id: fn.id })
     setNodePick({ key: fnKey, id })
-    setTab('line')
     st.pick({ ranges: [{ file: file.path, start: n.start, end: n.end }], symbolId: fn.id, label: n.label })
   }
   const chooseFn = (id: string) => {
@@ -127,7 +134,6 @@ export default function SyntaxPage() {
   const onLayer = (l: LayerStep) => {
     setFnPick(null)
     setNodePick(null)
-    setTab('line')
     st.pick({ ranges: l.ranges, symbolId: l.first, label: `${LAYER_INFO[l.layer].title} 계층` })
   }
   const toBiz = (featureId: string) => {
@@ -200,17 +206,11 @@ export default function SyntaxPage() {
 
             <Split id="syn-bottom" className="v1-bottom" initial={[1.2, 1]} min={280}>
               <MaxPanel title="③ 문법 및 코드 설명" className="panel col">
-                <div className="panel-head syn-head">
-                  ③ 문법 설명
-                  <span className="syn-tabs">
-                    <button className={tab === 'line' ? 'on' : ''} onClick={() => setTab('line')}>선택한 코드</button>
-                    <button className={tab === 'catalog' ? 'on' : ''} onClick={() => setTab('catalog')}>이 파일의 문법 {usage.length ? `(${usage.length})` : ''}</button>
-                  </span>
+                <div className="panel-head">
+                  ③ 문법 설명 <span className="hint">이 파일의 문법 {usage.length ? `${usage.length}가지` : ''} · 선택한 코드에 쓰인 문법이 강조됩니다</span>
                 </div>
                 <div className="explain grow" style={{ overflow: 'auto' }}>
-                  {tab === 'line'
-                    ? <LineDetail p={p} file={file} node={node} line={selLine} flow={flow} onNode={onNodeClick} />
-                    : <Catalog usage={usage} onLine={goLine} current={selLine} />}
+                  <Catalog key={`${filePath}|${node?.id ?? ''}|${selLine ?? ''}`} usage={usage} active={activeDocs} onLine={goLine} current={selLine} />
                 </div>
               </MaxPanel>
 
@@ -243,70 +243,11 @@ function DocBlock({ doc, compact }: { doc: SyntaxDoc; compact?: boolean }) {
   )
 }
 
-function LineDetail({ p, file, node, line, flow, onNode }: { p: Project; file: SourceFile | null; node: SNode | null; line: number | null; flow: SyntaxFlow | null; onNode: (id: string) => void }) {
-  if (!file) return <div className="empty">파일을 선택하세요.</div>
-
-  if (node) {
-    const docId = KIND_DOC[node.kind]
-    const doc = docId ? SYNTAX_BY_ID.get(docId) : undefined
-    const outs = flow?.edges.filter((e) => e.source === node.id) ?? []
-    const lineDocs = syntaxAt(file, node.start).filter((d) => d.id !== doc?.id).slice(0, 3)
-    return (
-      <>
-        <h3><span className="badge warn">{node.type}</span> {node.label} <span className="small muted">L{node.start}{node.end !== node.start ? `-${node.end}` : ''}</span></h3>
-        {node.code && <pre className="syn-code">{node.code.split('\n').slice(0, 10).join('\n')}{node.code.split('\n').length > 10 ? '\n…' : ''}</pre>}
-        {doc ? <DocBlock doc={doc} /> : NODE_ROLE[node.kind] && <p className="syn-role">{NODE_ROLE[node.kind]}</p>}
-        {outs.length > 0 && (
-          <div className="syn-next">
-            <b>다음 단계</b>
-            {outs.map((e) => {
-              const t = flow!.nodes.find((n) => n.id === e.target)
-              return t && (
-                <button key={e.id} className={`chip k-${e.kind}`} onClick={() => onNode(t.id)}>
-                  {e.label ? `${e.label} → ` : '→ '}{t.label}
-                </button>
-              )
-            })}
-          </div>
-        )}
-        {lineDocs.map((d) => <DocBlock key={d.id} doc={d} compact />)}
-      </>
-    )
-  }
-
-  if (line) {
-    const exp = explainLine(p, file.path, line)
-    const docs = syntaxAt(file, line)
-    return (
-      <>
-        <h3>{file.name}:{line} {exp?.auto === false && <span className="badge ok">학습용 설명</span>}</h3>
-        <pre className="syn-code">{file.lines[line - 1]?.trim() || '(빈 줄)'}</pre>
-        {docs.map((d) => <DocBlock key={d.id} doc={d} />)}
-        {exp && !exp.auto && (
-          <dl>
-            <dt>설명</dt><dd>{exp.title}</dd>
-            {exp.syntax && <><dt>사용 문법</dt><dd style={{ whiteSpace: 'pre-line' }}>{exp.syntax}</dd></>}
-            {exp.role && <><dt>업무 역할</dt><dd>{exp.role}</dd></>}
-            {exp.reason && <><dt>사용 이유</dt><dd>{exp.reason}</dd></>}
-            {exp.caution && <><dt>실무 주의</dt><dd>{exp.caution}</dd></>}
-          </dl>
-        )}
-        {exp?.auto && exp.syntax && (
-          <dl>
-            <dt>코드 읽기</dt><dd style={{ whiteSpace: 'pre-line' }}>{exp.syntax}</dd>
-            {exp.role && <><dt>위치</dt><dd>{exp.role}</dd></>}
-          </dl>
-        )}
-        {!docs.length && !exp?.syntax && <div className="muted small">이 줄에서 따로 설명할 문법 항목을 찾지 못했습니다. {exp?.role}</div>}
-      </>
-    )
-  }
-
-  return <div className="empty">코드 라인이나 흐름도 단계를 선택하면 사용한 문법, 업무에서의 역할, 실무 주의점이 표시됩니다.<br />"이 파일의 문법" 탭에서 파일에 쓰인 문법을 모아 볼 수 있습니다.</div>
-}
-
-function Catalog({ usage, onLine, current }: { usage: { doc: SyntaxDoc; lines: number[] }[]; onLine: (l: number) => void; current: number | null }) {
-  const [open, setOpen] = useState<string | null>(null)
+function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; lines: number[] }[]; active: string[]; onLine: (l: number) => void; current: number | null }) {
+  // 처음엔 선택한 코드에 쓰인 문법만 펼친다. 이후 사용자가 누른 대로 열고 닫는다 (선택이 바뀌면 key로 초기화)
+  const [toggled, setToggled] = useState<Record<string, boolean>>({})
+  const isOpen = (id: string) => toggled[id] ?? active.includes(id)
+  const firstHit = (el: HTMLDivElement | null) => { if (el) el.scrollIntoView({ block: 'nearest' }) }
   if (!usage.length) return <div className="empty">이 파일 형식(Java · JS · TS · JSP)이 아니어서 문법 목록을 만들 수 없습니다.</div>
   const groups = [...new Set(usage.map((u) => u.doc.group))]
   return (
@@ -315,15 +256,17 @@ function Catalog({ usage, onLine, current }: { usage: { doc: SyntaxDoc; lines: n
         <div key={g}>
           <h4>{g}</h4>
           {usage.filter((u) => u.doc.group === g).map((u) => (
-            <div key={u.doc.id} className={`sc-item ${open === u.doc.id ? 'open' : ''}`}>
-              <button className="sc-name" onClick={() => setOpen(open === u.doc.id ? null : u.doc.id)}>
-                <span>{open === u.doc.id ? '▾' : '▸'} {u.doc.name}</span><span className="small muted">{u.lines.length}곳</span>
+            <div key={u.doc.id} ref={u.doc.id === active[0] ? firstHit : undefined}
+              className={`sc-item ${isOpen(u.doc.id) ? 'open' : ''} ${active.includes(u.doc.id) ? 'hit' : ''}`}>
+              <button className="sc-name" onClick={() => setToggled({ ...toggled, [u.doc.id]: !isOpen(u.doc.id) })}>
+                <span>{isOpen(u.doc.id) ? '▾' : '▸'} {u.doc.name}{active.includes(u.doc.id) && <span className="badge warn" style={{ marginLeft: 6 }}>선택한 코드</span>}</span>
+                <span className="small muted">{u.lines.length}곳</span>
               </button>
               <div className="chips">
                 {u.lines.slice(0, 24).map((l) => <button key={l} className={`chip ${current === l ? 'on' : ''}`} onClick={() => onLine(l)}>L{l}</button>)}
                 {u.lines.length > 24 && <span className="small muted">외 {u.lines.length - 24}곳</span>}
               </div>
-              {open === u.doc.id && <DocBlock doc={u.doc} />}
+              {isOpen(u.doc.id) && <DocBlock doc={u.doc} />}
             </div>
           ))}
         </div>

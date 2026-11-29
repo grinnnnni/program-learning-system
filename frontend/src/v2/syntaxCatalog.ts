@@ -124,20 +124,10 @@ export const SYNTAX: SyntaxDoc[] = [
     caution: '조건문 · 반복문 안에서 호출하면 안 된다 (항상 같은 순서로 호출).' },
 ]
 
-export const SYNTAX_BY_ID = new Map(SYNTAX.map((s) => [s.id, s]))
-
 /** 흐름도 노드 종류 → 문법 항목 */
 export const KIND_DOC: Partial<Record<SyntaxKind, string>> = {
   if: 'if', switch: 'switch', for: 'for', foreach: 'foreach', while: 'while', do: 'while',
   try: 'try', catch: 'try', finally: 'try', throw: 'throw', return: 'return', break: 'break', continue: 'break', start: 'method', end: 'return',
-}
-
-export const NODE_ROLE: Partial<Record<SyntaxKind, string>> = {
-  start: '함수가 호출되면 여기서 시작한다. 괄호 안은 호출한 쪽이 넘겨주는 매개변수다.',
-  end: '함수의 마지막 줄까지 실행되면 호출한 쪽으로 돌아간다.',
-  statement: '변수 선언 · 대입처럼 값을 준비하거나 바꾸는 문장들이다.',
-  call: '다른 함수 · 메서드를 호출한다. 호출된 함수가 끝나면 다음 문장으로 돌아온다.',
-  output: '결과를 출력하거나 돌려준다.',
 }
 
 const langOf = (f: SourceFile): 'java' | 'js' | null =>
