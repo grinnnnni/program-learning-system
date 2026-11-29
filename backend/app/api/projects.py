@@ -1,5 +1,8 @@
 """/api/v1/projects — 프로젝트 등록(업로드 · ZIP · 붙여넣기 · GitHub · 샘플), 분석 상태, 결과, 파일, 심볼 검색"""
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+import hashlib
+import re
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -13,16 +16,29 @@ from ..services import projects as svc
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def _get(db: Session, project_id: int) -> models.Project:
+_KEY_RE = re.compile(r"^[A-Za-z0-9-]{16,128}$")
+
+
+def owner_of(x_client_key: str | None = Header(default=None)) -> str | None:
+    """브라우저마다 다른 키(X-Client-Key)를 해시해 프로젝트 소유자로 쓴다. 키 자체는 저장하지 않는다."""
+    if not x_client_key or not _KEY_RE.match(x_client_key):
+        return None
+    return hashlib.sha256(x_client_key.encode()).hexdigest()
+
+
+def _get(db: Session, project_id: int, owner: str | None) -> models.Project:
     p = db.get(models.Project, project_id)
-    if p is None:
+    # 다른 브라우저의 프로젝트는 존재 여부도 알리지 않는다
+    if p is None or (p.owner_key is not None and p.owner_key != owner):
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
     return p
 
 
 @router.get("", response_model=list[ProjectSummary])
-def list_projects(db: Session = Depends(get_db)):
-    rows = db.scalars(select(models.Project).order_by(models.Project.id.desc()).limit(100)).all()
+def list_projects(db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    shared = models.Project.owner_key.is_(None)
+    visible = shared if owner is None else or_(models.Project.owner_key == owner, shared)
+    rows = db.scalars(select(models.Project).where(visible).order_by(models.Project.id.desc()).limit(100)).all()
     return [svc.summary(p) for p in rows]
 
 
@@ -32,10 +48,10 @@ def list_samples():
 
 
 @router.post("/samples/{sample_id}", response_model=ProjectSummary, status_code=202)
-def create_from_sample(sample_id: str, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def create_from_sample(sample_id: str, bg: BackgroundTasks, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
     if not svc.sample_dir_exists(sample_id):
         raise HTTPException(404, "샘플을 찾을 수 없습니다.")
-    p = svc.create_project(db, svc.SAMPLES[sample_id]["name"], "sample")
+    p = svc.create_project(db, svc.SAMPLES[sample_id]["name"], "sample", owner=owner)
     bg.add_task(svc.run_analysis, p.id, svc.sample_items(sample_id))
     return svc.summary(p)
 
@@ -47,6 +63,7 @@ async def upload(
     paths: list[str] = Form(default=[], description="files와 같은 순서의 상대 경로 (폴더 업로드 시)"),
     name: str = Form(default="업로드한 프로젝트"),
     db: Session = Depends(get_db),
+    owner: str | None = Depends(owner_of),
 ):
     if len(files) > settings.max_files * 2:
         raise HTTPException(413, f"파일이 너무 많습니다 (최대 {settings.max_files}개).")
@@ -63,38 +80,38 @@ async def upload(
         items = svc.items_from_uploads(uploads)
     except Exception:  # noqa: BLE001
         raise HTTPException(400, "ZIP 파일을 읽을 수 없습니다.")
-    p = svc.create_project(db, name, "zip" if is_zip else "upload")
+    p = svc.create_project(db, name, "zip" if is_zip else "upload", owner=owner)
     bg.add_task(svc.run_analysis, p.id, items)
     return svc.summary(p)
 
 
 @router.post("/paste", response_model=ProjectSummary, status_code=202)
-def paste(req: PasteRequest, bg: BackgroundTasks, db: Session = Depends(get_db)):
-    p = svc.create_project(db, req.name, "paste")
+def paste(req: PasteRequest, bg: BackgroundTasks, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    p = svc.create_project(db, req.name, "paste", owner=owner)
     bg.add_task(svc.run_analysis, p.id, [(f.path, f.content) for f in req.files])
     return svc.summary(p)
 
 
 @router.post("/github", response_model=ProjectSummary, status_code=202)
-def from_github(req: GithubRequest, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def from_github(req: GithubRequest, bg: BackgroundTasks, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
     parsed = svc.parse_github(req.url)
     if parsed is None:
         raise HTTPException(400, "https://github.com/소유자/저장소 형식의 공개 저장소 주소를 입력하세요.")
-    owner, repo, branch = parsed
-    p = svc.create_project(db, f"{owner}/{repo}", "github", req.url)
-    bg.add_task(svc.run_analysis, p.id, None, (owner, repo, req.branch or branch))
+    gh_owner, repo, branch = parsed
+    p = svc.create_project(db, f"{gh_owner}/{repo}", "github", req.url, owner=owner)
+    bg.add_task(svc.run_analysis, p.id, None, (gh_owner, repo, req.branch or branch))
     return svc.summary(p)
 
 
 @router.get("/{project_id}", response_model=ProjectSummary)
-def get_project(project_id: int, db: Session = Depends(get_db)):
-    return svc.summary(_get(db, project_id))
+def get_project(project_id: int, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    return svc.summary(_get(db, project_id, owner))
 
 
 @router.get("/{project_id}/analysis")
-def get_analysis(project_id: int, db: Session = Depends(get_db)):
+def get_analysis(project_id: int, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
     """화면에 필요한 분석 결과 전체 (프론트 Project 모델과 같은 구조, 파일 내용 포함)"""
-    p = _get(db, project_id)
+    p = _get(db, project_id, owner)
     if p.status != "DONE":
         raise HTTPException(409, f"분석이 끝나지 않았습니다 (상태: {p.status}).")
     data = svc.analysis_payload(db, p)
@@ -104,8 +121,8 @@ def get_analysis(project_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{project_id}/analyze", response_model=ProjectSummary, status_code=202)
-def reanalyze(project_id: int, bg: BackgroundTasks, db: Session = Depends(get_db)):
-    p = _get(db, project_id)
+def reanalyze(project_id: int, bg: BackgroundTasks, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    p = _get(db, project_id, owner)
     if p.status == "RUNNING":
         raise HTTPException(409, "이미 분석 중입니다.")
     p.status = "PENDING"
@@ -115,14 +132,15 @@ def reanalyze(project_id: int, bg: BackgroundTasks, db: Session = Depends(get_db
 
 
 @router.get("/{project_id}/files", response_model=list[FileInfo])
-def list_files(project_id: int, db: Session = Depends(get_db)):
-    _get(db, project_id)
+def list_files(project_id: int, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    _get(db, project_id, owner)
     rows = db.scalars(select(models.ProjectFile).where(models.ProjectFile.project_id == project_id).order_by(models.ProjectFile.path)).all()
     return [FileInfo(id=f.id, path=f.path, language=f.language, layer=f.layer, size=f.size) for f in rows]
 
 
 @router.get("/{project_id}/files/{file_id}", response_model=FileDetail)
-def get_file(project_id: int, file_id: int, db: Session = Depends(get_db)):
+def get_file(project_id: int, file_id: int, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    _get(db, project_id, owner)
     f = db.get(models.ProjectFile, file_id)
     if f is None or f.project_id != project_id:
         raise HTTPException(404, "파일을 찾을 수 없습니다.")
@@ -130,9 +148,9 @@ def get_file(project_id: int, file_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{project_id}/symbols")
-def search_symbols(project_id: int, q: str = "", kind: str | None = None, limit: int = 50, db: Session = Depends(get_db)):
+def search_symbols(project_id: int, q: str = "", kind: str | None = None, limit: int = 50, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
     """함수 · 클래스 · 컴포넌트 검색"""
-    _get(db, project_id)
+    _get(db, project_id, owner)
     stmt = select(models.CodeSymbol).where(models.CodeSymbol.project_id == project_id)
     if q:
         like = f"%{q}%"
@@ -145,7 +163,7 @@ def search_symbols(project_id: int, q: str = "", kind: str | None = None, limit:
 
 
 @router.delete("/{project_id}", status_code=204)
-def delete_project(project_id: int, db: Session = Depends(get_db)):
-    p = _get(db, project_id)
+def delete_project(project_id: int, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    p = _get(db, project_id, owner)
     db.delete(p)
     db.commit()

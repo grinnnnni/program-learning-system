@@ -39,3 +39,15 @@ def init_db() -> None:
     from . import models  # noqa: F401  (테이블 등록)
 
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """create_all은 기존 테이블에 열을 추가하지 않으므로, 새로 생긴 열만 간단히 추가한다."""
+    from sqlalchemy import inspect, text
+
+    cols = {c["name"] for c in inspect(engine).get_columns("projects")}
+    if "owner_key" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE projects ADD COLUMN owner_key VARCHAR(64)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_projects_owner_key ON projects (owner_key)"))

@@ -26,6 +26,8 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(200))
     source: Mapped[str] = mapped_column(String(20))  # upload | zip | paste | github | sample
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # 올린 브라우저(X-Client-Key)의 SHA-256. NULL이면 누구나 볼 수 있는 공용 프로젝트(로컬 개발 · 이전 데이터)
+    owner_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="PENDING")  # PENDING | RUNNING | DONE | FAILED
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     stats: Mapped[dict] = mapped_column(JSON, default=dict)

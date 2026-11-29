@@ -236,7 +236,7 @@ export default function ImportPage() {
             </div>
 
             <div className="panel import-card">
-              <h3>최근 분석한 프로젝트</h3>
+              <h3>최근 분석한 프로젝트 <span className="small muted" style={{ fontWeight: 400 }}>· 이 브라우저에서 올린 것</span></h3>
               {!online ? <div className="small muted">분석 서버에 연결되면 표시됩니다.</div>
                 : recent.length === 0 ? <div className="small muted">아직 없습니다.</div>
                   : (
@@ -277,7 +277,7 @@ export default function ImportPage() {
             </div>
           </div>
           <div className="privacy">
-            🔒 코드는 실행하지 않고 정적으로만 분석합니다. 분석 서버를 쓰면 업로드한 소스가 이 PC의 CodeFlow 서버 DB에 저장되며, 최근 목록에서 삭제할 수 있습니다.
+            🔒 코드는 실행하지 않고 정적으로만 분석합니다. 분석 서버를 쓰면 업로드한 소스가 CodeFlow 서버 DB에 저장됩니다. 프로젝트는 올린 브라우저에서만 보이고, 최근 목록에서 언제든 삭제할 수 있습니다.
             업무 흐름은 규칙 기반 "추정 초안"이므로 학습 시 검토가 필요합니다.
           </div>
         </div>

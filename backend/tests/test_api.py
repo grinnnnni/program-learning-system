@@ -80,3 +80,21 @@ def test_paste_and_reanalyze_and_delete(client):
 def test_github_validation(client):
     r = client.post("/api/v1/projects/github", json={"url": "https://example.com/x"})
     assert r.status_code == 400
+
+
+def test_projects_are_separated_by_browser(client):
+    """다른 브라우저(X-Client-Key)가 올린 프로젝트는 목록 · 조회 · 분석 · 삭제할 수 없다."""
+    alice = {"X-Client-Key": "alice-0000-0000-0000-000000000001"}
+    bob = {"X-Client-Key": "bob-00000-0000-0000-000000000002"}
+    files = [{"path": "src/A.java", "content": "public class A { void run() {} }"}]
+    pid = client.post("/api/v1/projects/paste", json={"name": "alice", "files": files}, headers=alice).json()["id"]
+
+    assert pid in [p["id"] for p in client.get("/api/v1/projects", headers=alice).json()]
+    assert pid not in [p["id"] for p in client.get("/api/v1/projects", headers=bob).json()]
+    assert pid not in [p["id"] for p in client.get("/api/v1/projects").json()]
+    for url in (f"/api/v1/projects/{pid}", f"/api/v1/projects/{pid}/analysis", f"/api/v1/projects/{pid}/files"):
+        assert client.get(url, headers=bob).status_code == 404
+        assert client.get(url).status_code == 404
+    assert client.delete(f"/api/v1/projects/{pid}", headers=bob).status_code == 404
+    assert client.get(f"/api/v1/projects/{pid}/analysis", headers=alice).status_code == 200
+    assert client.delete(f"/api/v1/projects/{pid}", headers=alice).status_code == 204

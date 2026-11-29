@@ -6,9 +6,10 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 
 from .analysis.tsutil import prefetch
 from .api.projects import router as projects_router
@@ -46,3 +47,21 @@ def health():
         "languages": ["Java (Spring MVC, Spring Data JPA)", "JSP/HTML", "MyBatis XML", "JavaScript", "TypeScript",
                       "React (JSX/TSX)", "Express", "NestJS", "Next.js API", "Prisma", "Mongoose", "TypeORM", "SQL"],
     }
+
+
+# ---------------------------------------------------------------------------
+# 화면(빌드된 React 앱) 함께 제공 — Docker 이미지 / 배포용.
+# /api 가 아닌 경로는 파일이 있으면 그 파일, 없으면 index.html (클라이언트 라우팅: /v2/syntax 등)
+# ---------------------------------------------------------------------------
+_static = settings.static_dir.resolve()
+if (_static / "index.html").is_file():
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        target = (_static / full_path).resolve()
+        if full_path and target.is_file() and target.is_relative_to(_static):
+            # 해시가 붙은 빌드 파일은 오래 캐시
+            cache = "public, max-age=31536000, immutable" if full_path.startswith("assets/") else "no-cache"
+            return FileResponse(target, headers={"Cache-Control": cache})
+        return FileResponse(_static / "index.html", headers={"Cache-Control": "no-cache"})

@@ -1,0 +1,16 @@
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.env
+**/*.db
+**/*.db-shm
+**/*.db-wal
+frontend/dist
+backend/static
+backend/tests
+backend/scripts
+**/.vscode
+**/.idea

@@ -86,7 +86,7 @@ export default function WorkspacePage() {
       <Split id="ws-body" dir="column" className="ws-body" initial={[70, 30]} min={[220, 110]}>
         <div className="ws-row">
         {!explorerOpen && <ExplorerRail />}
-        <Split id="ws-top" className="ws-top" initial={explorerOpen ? [210, 640, 580] : [640, 580]} min={explorerOpen ? [130, 300, 280] : [300, 280]}>
+        <Split id="ws-top-v2" className="ws-top" initial={explorerOpen ? [180, 460, 760] : [460, 760]} min={explorerOpen ? [130, 300, 280] : [300, 280]}>
           {explorerOpen && <Explorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={(path) => st.open(path)} />}
 
           <MaxPanel title="코드" className="panel col">

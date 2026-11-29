@@ -1,0 +1,32 @@
+# Render Blueprint — 저장소 루트의 Dockerfile로 화면 + 분석 서버를 한 서비스로 배포하고,
+# PostgreSQL을 만들어 DATABASE_URL로 연결한다.
+# Render 대시보드: New → Blueprint → 이 저장소 선택
+services:
+  - type: web
+    name: codeflow
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: codeflow-db
+          property: connectionString
+      # 무료 인스턴스(메모리 512MB)에 맞춘 업로드 한도
+      - key: CODEFLOW_MAX_FILES
+        value: "3000"
+      - key: CODEFLOW_MAX_TOTAL_BYTES
+        value: "31457280" # 소스 합계 30MB
+      - key: CODEFLOW_MAX_ARCHIVE_BYTES
+        value: "52428800" # ZIP / GitHub 아카이브 50MB
+
+databases:
+  - name: codeflow-db
+    plan: free
+    region: singapore
+    databaseName: codeflow
+    user: codeflow

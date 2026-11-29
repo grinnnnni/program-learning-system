@@ -31,8 +31,8 @@ GITHUB_RE = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/
 Items = list[tuple[str, bytes | str]]
 
 
-def create_project(db: Session, name: str, source: str, source_url: str | None = None) -> models.Project:
-    p = models.Project(name=name[:200] or "프로젝트", source=source, source_url=source_url, status="PENDING", stats={})
+def create_project(db: Session, name: str, source: str, source_url: str | None = None, owner: str | None = None) -> models.Project:
+    p = models.Project(name=name[:200] or "프로젝트", source=source, source_url=source_url, status="PENDING", stats={}, owner_key=owner)
     db.add(p)
     db.commit()
     db.refresh(p)

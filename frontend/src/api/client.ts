@@ -3,6 +3,17 @@ import type { Project } from '../v2/types.ts'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
 
+/** 이 브라우저의 식별 키: 서버는 이 키로 프로젝트를 구분해, 다른 사람이 올린 코드는 목록 · 조회 · 삭제할 수 없다. */
+const CLIENT_KEY_STORE = 'codeflow.clientKey'
+function clientKey(): string {
+  let k = localStorage.getItem(CLIENT_KEY_STORE)
+  if (!k || !/^[A-Za-z0-9-]{16,128}$/.test(k)) {
+    k = crypto.randomUUID()
+    localStorage.setItem(CLIENT_KEY_STORE, k)
+  }
+  return k
+}
+
 export interface ProjectSummary {
   id: number
   name: string
@@ -26,7 +37,9 @@ export class ApiError extends Error {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, init)
+  const headers = new Headers(init?.headers)
+  headers.set('X-Client-Key', clientKey())
+  const res = await fetch(BASE + path, { ...init, headers })
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
     try { msg = (await res.json()).detail ?? msg } catch { /* 본문 없음 */ }
@@ -68,6 +81,7 @@ export const api = {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', `${BASE}/projects/upload`)
+      xhr.setRequestHeader('X-Client-Key', clientKey())
       xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText))
