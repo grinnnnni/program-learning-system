@@ -48,8 +48,9 @@ function BizNode({ data }: NodeProps<Node<BizData>>) {
       <Handle id="l-in" type="target" position={Position.Left} />
       <Handle id="l-out" type="source" position={Position.Left} />
       <div className="ftype">{data.spec.type} · {st.name}</div>
-      <div className="flabel">{data.spec.label}</div>
-      {data.spec.sub && <div className="fsub" style={{ color: st.color, opacity: 0.75 }}>{data.spec.sub}</div>}
+      {/* 넘쳐서 …로 줄어든 글자는 마우스를 올리면 전체를 보여준다 (말풍선이 있는 상자는 말풍선으로) */}
+      <div className="flabel" title={data.spec.tip?.lines.length ? undefined : data.spec.label}>{data.spec.label}</div>
+      {data.spec.sub && <div className="fsub" style={{ color: st.color, opacity: 0.75 }} title={data.spec.tip?.lines.length ? undefined : data.spec.sub}>{data.spec.sub}</div>}
       {data.spec.tip && data.spec.tip.lines.length > 0 && (
         <div className="ftip" role="tooltip">
           {data.spec.tip.title && <div className="ftip-title">{data.spec.tip.title}</div>}

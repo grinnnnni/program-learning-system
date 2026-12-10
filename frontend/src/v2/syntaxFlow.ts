@@ -22,6 +22,9 @@ export const FN_KINDS = new Set(['method', 'constructor', 'function', 'component
 export const TOP_SUFFIX = '#top'
 export const isTopSymbol = (s: CodeSymbol) => s.id.endsWith(TOP_SUFFIX)
 
+/** JS 문법으로 읽을 파일: .js · .ts 와 <script>를 품은 화면 파일(.html · .jsp · .vue …) */
+export const isJsLike = (file: SourceFile) => file.language === 'javascript' || file.language === 'typescript' || /\.(html?|jsp|jspf|vue|svelte|ejs|hbs|php)$/i.test(file.path)
+
 /** JS / TS 파일에 함수 밖 실행 코드가 있으면 '파일 최상위 코드' 심볼을 돌려준다 */
 export function topLevelSymbol(file: SourceFile, fns: CodeSymbol[]): CodeSymbol | null {
   if (file.language !== 'javascript' && file.language !== 'typescript') return null
@@ -785,7 +788,7 @@ const maskCache = new WeakMap<string[], ReturnType<typeof mask>>()
 
 /** 심볼의 본문을 구문 목록으로 읽는다 (보통 함수 · 파일 최상위 · 안쪽 함수) */
 function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
-  const js = file.language === 'javascript' || file.language === 'typescript'
+  const js = isJsLike(file)
   let masked = maskCache.get(file.lines)
   if (!masked) { masked = mask(file.lines, { backtick: js, html: /\.(jsp|html?)$/i.test(file.path) }); maskCache.set(file.lines, masked) }
   const { code, bare } = masked
@@ -846,7 +849,7 @@ function defsIn(stmts: Stmt[], out: Extract<Stmt, { t: 'def' }>[] = []) {
  * 안쪽 함수 안의 안쪽 함수도 depth 단계까지 찾는다.
  */
 export function localFunctions(file: SourceFile, fn: CodeSymbol, depth = 3): CodeSymbol[] {
-  if (file.language !== 'javascript' && file.language !== 'typescript') return []
+  if (!isJsLike(file) || isTopSymbol(fn) && file.language !== 'javascript' && file.language !== 'typescript') return []
   const out: CodeSymbol[] = []
   for (const d of defsIn(parseSymbol(file, fn).stmts)) {
     for (const loc of d.locs!) {

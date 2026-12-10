@@ -12,14 +12,17 @@ import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { useV2 } from '../store.ts'
 import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
 import { evalOrder, meaningOf } from '../stmtMeaning.ts'
-import { buildSyntaxFlow, fnTitle, FN_KINDS, isLocalSymbol, isTopSymbol, localFunctions, topLevelSymbol, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
+import { callsIn as callsInRange, fileFunctions, stepTargets, type CallTarget, type FileFns } from '../fnIndex.ts'
+import { buildSyntaxFlow, fnTitle, FN_KINDS, isLocalSymbol, isTopSymbol, localBase, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
 import IdentBar, { useIdent } from '../components/IdentBar.tsx'
 import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
 import { fileName } from '../views/shared.ts'
 import { LAYER_INFO, type CodeSymbol } from '../types.ts'
 import { useProjectFeature } from './useProject.ts'
 
-const KIND_LABEL: Record<string, string> = { method: '메서드', constructor: '생성자', function: '함수', component: '컴포넌트', hook: '훅', jsfunction: '함수' }
+const EMPTY_FF: FileFns = { fns: [], visible: [], locals: [], rawLocals: [], canon: (id) => id, parentOf: new Map(), byId: new Map() }
+
+const KIND_LABEL: Record<string, string> ={ method: '메서드', constructor: '생성자', function: '함수', component: '컴포넌트', hook: '훅', jsfunction: '함수' }
 
 export default function SyntaxPage() {
   const { project: p, feature } = useProjectFeature()
@@ -29,6 +32,8 @@ export default function SyntaxPage() {
   const [fnPick, setFnPick] = useState<{ file: string; id: string } | null>(null)
   const [nodePick, setNodePick] = useState<{ key: string; id: string } | null>(null)
   const [sim, setSim] = useState<{ key: string; path: string[] } | null>(null)
+  const [simStack, setSimStack] = useState<SimFrame[]>([])
+  const [trail, setTrail] = useState<{ file: string; id: string; start: number; end: number; name: string }[]>([])
 
   const fnFiles = useMemo(() => new Set(p ? p.symbols.filter((s) => FN_KINDS.has(s.kind) && s.file).map((s) => s.file) : []), [p])
   const defaultFile = useMemo(() => {
@@ -39,43 +44,9 @@ export default function SyntaxPage() {
 
   const filePath = openFile ?? defaultFile
   const file = p?.files.find((f) => f.path === filePath) ?? null
-  // 함수 · 메서드 목록. 함수 밖에서 바로 실행되는 코드가 있으면 '파일 최상위 코드'를 맨 앞에 둔다
-  const fns = useMemo(() => {
-    if (!p || !file) return []
-    const list = p.symbols.filter((s) => s.file === file.path && FN_KINDS.has(s.kind)).sort((a, b) => a.start - b.start)
-    const top = topLevelSymbol(file, list)
-    return top ? [top, ...list] : list
-  }, [p, file])
-  // 함수 안에서 정의한 함수(안쪽 함수).
-  // - 바깥 함수 안의 함수: 정확한 위치(줄:칸)를 아는 안쪽 함수로 보여준다. 분석기가 같은 함수를 심볼로 잡았으면 그 id를 안쪽 함수로 돌린다
-  // - 파일 최상위 함수(const f = () => {…}): 분석기 심볼이 있으면 그대로 쓴다
-  const { locals, rawLocals, canon, parentOf, hidden } = useMemo(() => {
-    const alias = new Map<string, string>()
-    const hidden = new Set<string>()
-    const raw: CodeSymbol[] = []
-    const locals: CodeSymbol[] = []
-    const parentOf = new Map<string, string>()
-    const canon = (id: string) => alias.get(id) ?? id
-    if (!file) return { locals, rawLocals: raw, canon, parentOf, hidden }
-    const topId = fns.find(isTopSymbol)?.id
-    for (const f of [...fns].sort((a, b) => (b.end - b.start) - (a.end - a.start))) { // 바깥 함수부터
-      if (hidden.has(f.id)) continue
-      for (const l of localFunctions(file, f)) {
-        raw.push(l)
-        const owner = canon(l.owner!)
-        const dup = locals.find((x) => x.name === l.name && x.start === l.start)
-        if (dup) { alias.set(l.id, dup.id); continue }
-        const sym = fns.find((x) => x !== f && !isTopSymbol(x) && x.name === l.name && x.start === l.start)
-        if (sym && owner === topId) { alias.set(l.id, sym.id); continue }
-        if (sym) { alias.set(sym.id, l.id); hidden.add(sym.id) }
-        locals.push({ ...l, owner })
-        parentOf.set(l.id, owner)
-      }
-    }
-    return { locals, rawLocals: raw, canon, parentOf, hidden }
-  }, [file, fns])
-  const visibleFns = useMemo(() => fns.filter((f) => !hidden.has(f.id)), [fns, hidden])
-  const byFnId = useMemo(() => new Map([...visibleFns, ...locals].map((x) => [x.id, x])), [visibleFns, locals])
+  // 함수 · 메서드 목록(파일 최상위 코드 · 안쪽 함수 포함)
+  const ff = useMemo(() => (p && file ? fileFunctions(p, file) : null), [p, file])
+  const { visible: visibleFns, locals, rawLocals, canon, parentOf, byId: byFnId } = ff ?? EMPTY_FF
   // 함수 목록: 바깥 함수 바로 아래에 안쪽 함수를 들여 쓴다
   const fnOptions = useMemo(() => {
     const out: { sym: CodeSymbol; depth: number }[] = []
@@ -114,19 +85,8 @@ export default function SyntaxPage() {
   const flow: SyntaxFlow | null = useMemo(() => (file && fn ? buildSyntaxFlow(file, fn, rawLocals) : null), [file, fn, rawLocals])
   const byId = useMemo(() => new Map(flow?.nodes.map((n) => [n.id, n]) ?? []), [flow])
 
-  // 이 함수 안에서 호출하는 프로젝트 함수 (분석 서버 · 브라우저 분석의 호출 관계)
-  const fnCalls = useMemo(() => {
-    if (!p || !file || !fn) return [] as { line: number; callee: CodeSymbol }[]
-    const sym = new Map(p.symbols.map((x) => [x.id, x]))
-    return p.calls
-      .filter((c) => sym.get(c.from)?.file === file.path && c.line >= fn.start && c.line <= fn.end)
-      .map((c) => ({ line: c.line, callee: sym.get(c.to) }))
-      .filter((x): x is { line: number; callee: CodeSymbol } => !!x.callee && !!x.callee.file && x.callee.kind !== 'table')
-  }, [p, file, fn])
-  const callsIn = (n: SNode) => {
-    const seen = new Set<string>()
-    return fnCalls.filter((c) => c.line >= n.start && c.line <= n.end && !seen.has(c.callee.id) && seen.add(c.callee.id)).map((c) => c.callee)
-  }
+  /** 단계 안에서 호출하는 함수: 분석기의 호출 관계 + 문장 속 이름( 호출 */
+  const callsIn = (n: SNode) => (p && file ? callsInRange(p, file, n, n.stmts.map((x) => x.text).join('\n'), fn?.id) : [])
 
   // 클릭해서 선택한 상자에만 말풍선을 붙인다 (마우스를 올렸을 때 보임): ① 문장의 의미 ② 그 안의 업무(프로젝트 함수) 호출
   const tipNodes = useMemo(() => flow?.nodes.map((n) => {
@@ -138,11 +98,11 @@ export default function SyntaxPage() {
       else { const m = meaningOf(st.text); if (m) lines.push({ tag: m.tag, text: m.text }) }
     })
     if (n.stmts.length > 3) lines.push({ kind: 'note', text: `외 ${n.stmts.length - 3}문장` })
-    callsIn(n).forEach((c) => lines.push({ kind: 'call', tag: '업무 호출', text: `${c.name}() → ${fileName(c.file)}` }))
+    callsIn(n).filter((c) => !n.locals?.some((l) => localBase(l.name) === c.name)).forEach((c) => lines.push({ kind: 'call', tag: '함수 호출', text: `${c.name}() → ${fileName(c.file)} · 위의 「→ ${c.name}() 흐름 보기」로 들어갈 수 있습니다` }))
     n.locals?.forEach((l) => lines.push({ kind: 'call', tag: '안쪽 함수', text: `${fnTitle(l.name)} — 위의 「${fnTitle(l.name)} 본문 흐름 보기」로 들어갈 수 있습니다` }))
     if (lines.length && n.stmts.length) lines.push({ kind: 'note', text: '실행 순서는 아래 ③에서 단계별로 볼 수 있습니다' })
     return lines.length ? { ...n, tip: { lines } } : n
-  }) ?? [], [flow, fnCalls, nodePick, fnKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }) ?? [], [flow, nodePick, fnKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const node = nodePick && nodePick.key === fnKey ? byId.get(nodePick.id) ?? null : null
   const path = sim && sim.key === fnKey ? sim.path : null
   const execNode = path ? byId.get(path[path.length - 1]) ?? null : null
@@ -182,7 +142,7 @@ export default function SyntaxPage() {
   if (!p) return null
 
   // ---- 이벤트 ----
-  const openPath = (path: string) => { setFnPick(null); st.open(path) }
+  const openPath = (path: string) => { setFnPick(null); setSimStack([]); st.open(path) }
   const onLineClick = (line: number, opts: { ctrl: boolean; column: number }) => {
     if (!file) return
     if (ident.onClick(line, opts.column, opts.ctrl)) return
@@ -200,6 +160,7 @@ export default function SyntaxPage() {
   const chooseFn = (id: string) => {
     const f = byFnId.get(canon(id))
     if (!f || !file) return
+    setSimStack([])
     setFnPick({ file: file.path, id: f.id })
     setNodePick(null)
     setSim(null)
@@ -207,16 +168,53 @@ export default function SyntaxPage() {
     useV2.setState({ reveal: { line: f.start, key: Date.now() } })
   }
   const ownerFn = fn && parentOf.has(fn.id) ? byFnId.get(parentOf.get(fn.id)!) ?? null : null
-  const nodeLocals = (node?.locals ?? []).filter((l) => byFnId.has(canon(l.id)) && canon(l.id) !== fn?.id).map((l) => ({ ...l, id: canon(l.id) }))
   // ③ 실행 순서 풀이 대상: 선택한 단계, 없으면 선택한 줄이 들어 있는 단계
   const orderNode = node ?? (selLine && flow
     ? flow.nodes.filter((n) => n.stmts.length && selLine >= n.start && selLine <= n.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0] ?? null
     : null)
-  const goCallee = (c: CodeSymbol) => {
-    setFnPick({ file: c.file, id: c.id })
+  // 선택한 단계(또는 줄)가 정의 · 호출하는 함수: 안쪽 함수 먼저, 그다음 이 파일 · 다른 파일의 함수
+  const targetsOf = (n: SNode | null): CallTarget[] => (p && file && ff ? stepTargets(p, file, fn, n, ff) : [])
+  const jumpTargets = targetsOf(orderNode)
+  // ④ 따라가기 중 호출한 함수로 들어가기 · 돌아오기 (호출 스택)
+  const enterCall = (s: CodeSymbol) => {
+    if (!file || !fn || !path) return
+    const at = byId.get(path[path.length - 1])
+    setSimStack((t) => [...t, { file: file.path, id: fn.id, start: fn.start, end: fn.end, name: fnLabel(fn), key: fnKey, path, callLine: at?.start ?? fn.start }])
+    setFnPick({ file: s.file, id: s.id })
     setNodePick(null)
-    st.pick({ ranges: [{ file: c.file, start: c.start, end: c.end }], symbolId: c.id, label: c.name })
+    setSim({ key: `${s.file}#${s.id}`, path: ['n0'] })
+    st.pick({ ranges: [{ file: s.file, start: s.start, end: s.end }], symbolId: s.id, label: s.name })
   }
+  const leaveCall = () => {
+    const f = simStack[simStack.length - 1]
+    if (!f) return
+    setSimStack((t) => t.slice(0, -1))
+    setFnPick({ file: f.file, id: f.id })
+    setNodePick(null)
+    setSim({ key: f.key, path: f.path })
+    st.pick({ ranges: [{ file: f.file, start: f.start, end: f.end }], symbolId: f.id, label: f.name })
+    useV2.setState({ reveal: { line: f.callLine, key: Date.now() } })
+  }
+  // 함수 사이를 오간 기록: 「← 이전 함수로」
+  const fnLabel = (s: CodeSymbol) => (isTopSymbol(s) ? s.name : fnTitle(s.name))
+  const goFn = (s: CodeSymbol) => {
+    setSimStack([])
+    if (file && fn) setTrail((t) => [...t.slice(-19), { file: file.path, id: fn.id, start: fn.start, end: fn.end, name: fnLabel(fn) }])
+    setFnPick({ file: s.file, id: s.id })
+    setNodePick(null)
+    setSim(null)
+    st.pick({ ranges: [{ file: s.file, start: s.start, end: s.end }], symbolId: s.id, label: s.name })
+  }
+  const goBack = () => {
+    const last = trail[trail.length - 1]
+    if (!last) return
+    setTrail((t) => t.slice(0, -1))
+    setFnPick({ file: last.file, id: last.id })
+    setNodePick(null)
+    setSim(null)
+    st.pick({ ranges: [{ file: last.file, start: last.start, end: last.end }], symbolId: last.id, label: last.name })
+  }
+  const goCallee = goFn
   const goLine = (line: number) => {
     if (!file) return
     setFnPick(null)
@@ -225,6 +223,7 @@ export default function SyntaxPage() {
     st.pickLine(file.path, line)
   }
   const setPath = (next: string[] | null) => {
+    if (!next) setSimStack([])
     setSim(next ? { key: fnKey, path: next } : null)
     const cur = next ? byId.get(next[next.length - 1]) : null
     if (cur) useV2.setState({ reveal: { line: cur.start, key: Date.now() } })
@@ -289,10 +288,14 @@ export default function SyntaxPage() {
                       {fnOptions.map(({ sym: s, depth }) => <option key={s.id} value={s.id}>{isTopSymbol(s) ? `▤ ${s.name} (함수 밖에서 바로 실행)` : isLocalSymbol(s) ? `${'\u00a0\u00a0'.repeat(depth)}↳ 안쪽 함수 · ${fnTitle(s.name)} — L${s.start}` : `${KIND_LABEL[s.kind] ?? s.kind} · ${s.name}() — L${s.start}`}</option>)}
                     </select>
                   ) : <span className="small muted">이 파일에는 함수 · 메서드가 없습니다</span>}
-                  {ownerFn && <button className="btn small" onClick={() => chooseFn(ownerFn.id)} title="이 함수를 정의한 바깥 함수의 흐름도로 돌아갑니다">↑ {isTopSymbol(ownerFn) ? ownerFn.name : fnTitle(ownerFn.name)}로</button>}
-                  {nodeLocals.slice(0, 3).map((l) => (
-                    <button key={l.id} className="btn small primary" onClick={() => chooseFn(l.id)} title="선택한 단계가 정의하거나 호출하는 안쪽 함수의 본문 흐름도를 봅니다">↳ {fnTitle(l.name)} 본문 흐름 보기</button>
+                  {trail.length > 0 && <button className="btn small" onClick={goBack} title="함수 흐름 보기로 들어오기 전의 함수로 돌아갑니다">← {trail[trail.length - 1].name}로</button>}
+                  {ownerFn && <button className="btn small" onClick={() => goFn(ownerFn)} title="이 함수를 정의한 바깥 함수의 흐름도로 돌아갑니다">↑ {fnLabel(ownerFn)}로</button>}
+                  {jumpTargets.slice(0, 4).map(({ sym: s, local }) => (
+                    <button key={s.id} className="btn small primary" onClick={() => goFn(s)} title={local ? '선택한 단계가 정의하거나 호출하는 안쪽 함수의 본문 흐름도를 봅니다' : `선택한 단계에서 호출하는 함수의 흐름도를 봅니다 (${s.file}:${s.start})`}>
+                      {local ? `↳ ${fnTitle(s.name)} 본문 흐름 보기` : `→ ${s.name}() 흐름 보기${s.file !== file?.path ? ` · ${fileName(s.file)}` : ''}`}
+                    </button>
                   ))}
+                  {jumpTargets.length > 4 && <span className="small muted">외 {jumpTargets.length - 4}개 (③ 실행 순서 풀이에서)</span>}
                   <span style={{ flex: 1 }} />
                   {bizFeatures.slice(0, 2).map((f) => (
                     <button key={f.id} className="btn small" onClick={() => toBiz(f.id)} title="이 함수가 포함된 업무를 업무 학습 화면에서 봅니다">업무 「{f.name}」에서 보기 →</button>
@@ -321,7 +324,7 @@ export default function SyntaxPage() {
 
               <MaxPanel title="④ 실행 순서 따라가기" className="panel col">
                 <div className="panel-head">④ 실행 순서 따라가기 <span className="simulated">모의 실행</span></div>
-                {flow ? <Walker flow={flow} byId={byId} path={path} onPath={setPath} onNode={onNodeClick} />
+                {flow ? <Walker flow={flow} byId={byId} path={path} onPath={setPath} onNode={onNodeClick} callees={targetsOf} onEnter={enterCall} stack={simStack.map((f) => f.name)} fnName={fn ? fnLabel(fn) : ''} onLeave={leaveCall} />
                   : <div className="empty">함수를 고르면 실행 순서를 단계별로 따라갈 수 있습니다.</div>}
               </MaxPanel>
             </Split>
@@ -413,7 +416,13 @@ function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; 
   )
 }
 
-function Walker({ flow, byId, path, onPath, onNode }: { flow: SyntaxFlow; byId: Map<string, SNode>; path: string[] | null; onPath: (p: string[] | null) => void; onNode: (id: string) => void }) {
+interface SimFrame { file: string; id: string; start: number; end: number; name: string; key: string; path: string[]; callLine: number }
+
+function Walker({ flow, byId, path, onPath, onNode, callees, onEnter, stack, fnName, onLeave }: {
+  flow: SyntaxFlow; byId: Map<string, SNode>; path: string[] | null; onPath: (p: string[] | null) => void; onNode: (id: string) => void
+  /** 단계가 호출하는 함수 */ callees: (n: SNode) => CallTarget[]; onEnter: (s: CodeSymbol) => void
+  /** 들어오기 전 함수들(바깥부터) */ stack: string[]; fnName: string; onLeave: () => void
+}) {
   const start = flow.nodes.find((n) => n.kind === 'start')
   if (!path) {
     return (
@@ -430,15 +439,30 @@ function Walker({ flow, byId, path, onPath, onNode }: { flow: SyntaxFlow; byId: 
   const outs = flow.edges.filter((e) => e.source === cur.id)
   const loops = path.filter((id) => id === cur.id).length
   const isLoop = cur.type === 'LOOP'
+  // 정의만 하는 상자의 안쪽 함수는 호출이 아니므로 들어가지 않는다
+  const calls = cur.kind === 'define' ? [] : callees(cur)
+  const caller = stack[stack.length - 1]
   return (
     <div className="sim">
+      {stack.length > 0 && (
+        <div className="walk-stack small">
+          호출 스택: {stack.map((n, i) => <span key={i}>{n} › </span>)}<b>{fnName}</b>
+          <span className="muted"> — 호출한 함수 안으로 들어와 따라가는 중</span>
+        </div>
+      )}
       <div className="note">
         <b>{path.length}단계 · L{cur.start}</b> — <span className="badge gray">{cur.type}</span> {cur.label}
         {isLoop && loops > 1 && <span className="small muted"> · {loops}번째 확인</span>}
       </div>
       <div className="walk-choices">
         {outs.length === 0 && <span className="badge ok">{cur.kind === 'end' ? '함수 실행 끝' : '이 단계에서 끝납니다'}</span>}
-        {outs.length === 1 && <button className="btn small primary" onClick={() => onPath([...path, outs[0].target])}>다음 ▶ {outs[0].label ? <span className="small">({outs[0].label})</span> : null}</button>}
+        {outs.length === 0 && caller && <button className="btn small primary" onClick={onLeave} title="이 함수를 호출한 단계로 돌아가 이어서 따라갑니다">↩ {caller}로 돌아가기</button>}
+        {calls.slice(0, 3).map(({ sym, local }) => (
+          <button key={sym.id} className="btn small walk-call" onClick={() => onEnter(sym)} title={`${sym.file}:${sym.start} — 호출된 함수의 첫 단계부터 따라갑니다. 끝나면 이 단계로 돌아옵니다`}>
+            ↘ {local ? fnTitle(sym.name) : `${sym.name}()`} 안으로 들어가기
+          </button>
+        ))}
+        {outs.length === 1 && <button className={`btn small ${calls.length ? '' : 'primary'}`} onClick={() => onPath([...path, outs[0].target])}>{calls.length ? '호출 결과만 받고 다음 ▶' : '다음 ▶'} {outs[0].label ? <span className="small">({outs[0].label})</span> : null}</button>}
         {outs.length > 1 && outs.map((e) => (
           <button key={e.id} className={`btn small walk-${e.kind}`} onClick={() => onPath([...path, e.target])}>
             {e.label ?? '→'} <span className="small muted">→ {byId.get(e.target)?.label}</span>

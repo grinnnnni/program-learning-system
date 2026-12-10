@@ -10,7 +10,7 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').replace(/[;,]\s*$/, '').trim
 const short = (s: string, n = 40) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
 /** 깊이 0의 콤마로 인자 나누기 */
-function splitArgs(s: string): string[] {
+function splitArgs(s: string, angle = true): string[] {
   const out: string[] = []
   let d = 0
   let cur = ''
@@ -18,8 +18,8 @@ function splitArgs(s: string): string[] {
   for (const ch of s) {
     if (q) { cur += ch; if (ch === q) q = null; continue }
     if (ch === '"' || ch === "'" || ch === '`') { q = ch; cur += ch; continue }
-    if ('([{<'.includes(ch)) d++
-    if (')]}>'.includes(ch)) d--
+    if ((angle ? '([{<' : '([{').includes(ch)) d++
+    if ((angle ? ')]}>' : ')]}').includes(ch)) d--
     if (ch === ',' && d === 0) { out.push(cur.trim()); cur = ''; continue }
     cur += ch
   }
@@ -87,6 +87,22 @@ function callMeaning(expr: string): Meaning | null {
   return { tag: '메서드 호출', text: `${short(full, 36)}()를 호출한다` }
 }
 
+/** const / let / var / 자료형 선언에서 깊이 0의 쉼표로 나뉜 변수가 2개 이상이면 [{이름, 값}] */
+function multiDecl(s: string): { name: string; value: string }[] | null {
+  const m = s.match(/^(?:export\s+)?(?:(?:final\s+)?(?:const|let|var)\s+|(?:final\s+)?[A-Za-z_$][\w$.]*(?:<[^=;]*>)?(?:\[\])*\s+(?=[\w$]+\s*(?:=|,)))/)
+  if (!m || /^(return|throw|new|typeof|await|yield|else|case)\s/.test(s)) return null
+  const parts = splitArgs(s.slice(m[0].length), false)
+  if (parts.length < 2) return null
+  const out: { name: string; value: string }[] = []
+  for (const p of parts) {
+    const eq = p.search(/(?<![=!<>])=(?![=>])/)
+    const name = (eq < 0 ? p : p.slice(0, eq)).replace(/:[\s\S]*$/, '').trim()
+    if (!/^([\w$]+|\{[\s\S]*\}|\[[\s\S]*\])$/.test(name)) return null
+    out.push({ name, value: eq < 0 ? '' : p.slice(eq + 1).trim() })
+  }
+  return out
+}
+
 /** 문장의 의미 */
 export function meaningOf(stmt: string): Meaning | null {
   const s = clean(stmt)
@@ -98,12 +114,20 @@ export function meaningOf(stmt: string): Meaning | null {
   if (/^throw\b/.test(s)) return { tag: '예외 발생', text: '예외를 던져 처리를 멈추고 호출한 쪽(catch)으로 알린다' }
   if (/^(break|continue)\b/.test(s)) return { tag: s.startsWith('break') ? '빠져나가기' : '다음 반복', text: s.startsWith('break') ? '반복문 · switch를 빠져나간다' : '이번 반복을 건너뛰고 다음 반복으로 간다' }
 
+  // 한 문장에 여러 변수: const a = 1, b = a + 1 / int a = 1, b = 2 → 변수마다 따로 (앞의 것부터 차례로)
+  const multi = multiDecl(s)
+  if (multi) {
+    const parts = multi.map((d) => (d.value ? `${d.name}에 ${short(d.value, 20)}` : `${d.name}(값 없음)`))
+    return { tag: '변수 선언', text: `변수 ${multi.length}개를 앞에서부터 차례로 만든다: ${parts.join(' · ')}` }
+  }
+
   // 선언 · 대입: [타입] 이름 = 값
-  const decl = s.match(/^(?:(?:final|const|let|var)\s+)?(?:[\w$.<>[\],?\s]+\s+)?(\[[^\]]*\]|\{[^}]*\}|[\w$.]+(?:\[[^\]]+\])?)\s*([+\-*/]?=)(?!=)\s*([\s\S]+)$/)
+  const decl =s.match(/^(?:(?:final|const|let|var)\s+)?(?:[\w$.<>[\],?\s]+\s+)?(\[[^\]]*\]|\{[^}]*\}|[\w$.]+(?:\[[^\]]+\])?)\s*([+\-*/]?=)(?!=)\s*([\s\S]+)$/)
   if (decl) {
     const [, target, op, rhsRaw] = decl
     const rhs = rhsRaw.trim()
     const isDecl = /^(final\s+)?(const|let|var)\s/.test(s) || /^[\w$.<>[\],?]+\s+[\w$]+\s*=/.test(s)
+    if (op === '=' && /^(async\s*)?(\([^()]*\)|[\w$]+)\s*=>|^(async\s+)?function\b/.test(rhs)) return { tag: '함수 정의', text: `함수를 만들어 ${target}에 담아 둔다 (본문은 ${target}(…)를 호출할 때 실행)` }
     if (op !== '=') return { tag: '값 갱신', text: `${target}에 ${op[0]} 연산한 결과를 다시 넣는다` }
     if (/^use(State|Reducer)\b/.test(rhs) && target.startsWith('[')) return { tag: '상태 만들기', text: `상태 값과 그 값을 바꾸는 함수 ${target}를 만든다 (useState)` }
     if (/^use[A-Z]/.test(rhs)) return { tag: '훅 사용', text: `${rhs.split('(')[0]} 훅의 결과를 ${target}에 담는다` }
@@ -130,6 +154,11 @@ export function meaningOf(stmt: string): Meaning | null {
  * projectNames: 이 문장에서 호출하는 프로젝트 함수 이름들 (업무 호출로 표시)
  */
 export function evalOrder(stmt: string, projectNames: Set<string>): OrderStep[] {
+  // 여러 변수 선언: 앞의 변수부터 하나씩 (뒤의 값은 앞에서 만든 변수를 쓸 수 있다)
+  const multi = multiDecl(clean(stmt))
+  if (multi) return multi.flatMap((d) => (d.value ? evalOrder(`${d.name} = ${d.value}`, projectNames) : [{ text: `→ ${d.name} 변수를 만든다 (값 없음)` }]))
+  const fm = meaningOf(stmt)
+  if (fm?.tag === '함수 정의') return [{ text: `→ ${fm.text}` }]
   const s = clean(stmt).replace(/^return\s+/, '')
   const calls: { name: string; depth: number; pos: number; callback: boolean; awaited: boolean }[] = []
   let depth = 0

@@ -129,6 +129,9 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .fnode .ftype { font-size: 10px; font-weight: 700; letter-spacing: .4px; opacity: .75; }
 .fnode .flabel { font-weight: 600; font-size: 12.5px; line-height: 1.35; }
 .fnode .fsub { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+/* 글자가 상자를 넘으면 …로 줄인다: 제목은 2줄, 종류 · 보조 줄은 1줄 (띄어쓰기 없는 긴 코드도 줄바꿈) */
+.fnode .ftype, .fnode .fsub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fnode .flabel { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
 .fnode.active { box-shadow: 0 0 0 3px rgba(245, 180, 0, .65); transform: scale(1.03); }
 .fnode.exec { box-shadow: 0 0 0 3px rgba(22, 163, 74, .65); }
 .fnode.dim { opacity: .35; }
@@ -436,6 +439,8 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .walk-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .walk-choices .walk-true { border-color: #86efac; color: #15803d; }
 .walk-choices .walk-false, .walk-choices .walk-error { border-color: #fca5a5; color: #b91c1c; }
+.walk-choices .walk-call { border-color: #93c5fd; color: #1d4ed8; background: #eff6ff; }
+.walk-stack { padding: 4px 8px; border-radius: 6px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; }
 .walk-choices .walk-loop { border-color: #fdba74; color: #c2410c; }
 .walk-path { margin: 0; padding: 6px 6px 6px 28px; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; background: #fafbfc; flex: 1; min-height: 60px; }
 .walk-path li { padding: 2px 4px; cursor: pointer; border-radius: 4px; }
@@ -565,3 +570,8 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .order-stmt li.call > span { color: #0f766e; font-weight: 600; }
 .order-stmt li.later > span { color: var(--muted); }
 .order-stmt li.result > span { color: #1e3a8a; font-weight: 600; }
+/* 업무 흐름도 → 함수 흐름으로 들어가기 */
+.enter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: #f8fafc; }
+.drill-crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.drill-crumbs .linkish { border: none; background: none; padding: 0 2px; color: var(--accent); cursor: pointer; font: inherit; }
+.drill-crumbs .linkish:hover { text-decoration: underline; }
