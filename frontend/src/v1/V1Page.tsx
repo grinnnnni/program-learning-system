@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../common/CodeEditor.tsx'
 import FlowCanvas from '../common/FlowCanvas.tsx'
@@ -6,6 +6,7 @@ import MaxPanel from '../common/MaxPanel.tsx'
 import Split from '../common/Split.tsx'
 import Topbar from '../common/Topbar.tsx'
 import { lineOf, rangeOf } from '../common/anchors.ts'
+import { useMobile } from '../common/useMobile.ts'
 import { V1_CONTENTS, type InputValue, type V1Content } from './contents.ts'
 
 const DONE_KEY = 'codeflow.v1.done'
@@ -24,19 +25,28 @@ export default function V1Page() {
   }
 
   const languages = [...new Set(V1_CONTENTS.map((c) => c.language))]
+  const mobile = useMobile()
 
   return (
     <div className="app">
-      <Topbar tab="v1">
+      <Topbar tab="v1" right={mobile ? <V1MobileMenu>{(close) => menu(close)}</V1MobileMenu> : undefined}>
         <span>{content.language} · {content.category}</span><span>›</span><b>{content.title}</b>
       </Topbar>
-      <Split id="v1-body" className="v1-body" initial={[220, 1000]} min={[150, 520]}>
-        <aside className="v1-side">
+      <Split id="v1-body" className="v1-body" initial={mobile ? [1] : [220, 1000]} min={mobile ? [320] : [150, 520]}>
+        {!mobile && <aside className="v1-side">{menu()}</aside>}
+        <LearningView key={content.id} content={content} done={done.includes(content.id)} onToggleDone={toggleDone} />
+      </Split>
+    </div>
+  )
+
+  function menu(close?: () => void) {
+    return (
+        <>
           {languages.map((lang) => (
             <div key={lang}>
               <h4>{lang}</h4>
               {V1_CONTENTS.filter((c) => c.language === lang).map((c) => (
-                <button key={c.id} className={`v1-item ${c.id === content.id ? 'active' : ''}`} onClick={() => navigate(`/v1/${c.id}`)}>
+                <button key={c.id} className={`v1-item ${c.id === content.id ? 'active' : ''}`} onClick={() => { navigate(`/v1/${c.id}`); close?.() }}>
                   <span>
                     <div style={{ fontSize: 11, opacity: 0.7 }}>{c.category} · {c.difficulty}</div>
                     {c.title}
@@ -49,10 +59,37 @@ export default function V1Page() {
           <div className="small muted" style={{ padding: '16px 8px' }}>
             이전판 설계: 문법 주제별 콘텐츠 하나에 예제 코드 · 비즈니스 흐름도 · 설명을 연결합니다.
           </div>
-        </aside>
-        <LearningView key={content.id} content={content} done={done.includes(content.id)} onToggleDone={toggleDone} />
-      </Split>
-    </div>
+        </>
+    )
+  }
+}
+
+/** 모바일: 상단 오른쪽 「예제 목록」 토글 → 오른쪽 위에서 내려오는 목록 (예제를 고르면 닫힌다) */
+function V1MobileMenu({ children }: { children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+  return (
+    <>
+      <button type="button" className={`btn small m-exp-toggle ${open ? 'on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}
+        aria-label={open ? '예제 목록 닫기' : '예제 목록 열기'}>☰ <span>예제 목록</span></button>
+      {open && (
+        <>
+          <div className="m-exp-backdrop" onClick={() => setOpen(false)} />
+          <section className="panel col m-exp-drawer">
+            <div className="panel-head exp-head">
+              <span>예제 목록</span>
+              <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="예제 목록 닫기">✕</button>
+            </div>
+            <div className="v1-side" style={{ flex: 1, minHeight: 0, borderRight: 'none' }}>{children(() => setOpen(false))}</div>
+          </section>
+        </>
+      )}
+    </>
   )
 }
 

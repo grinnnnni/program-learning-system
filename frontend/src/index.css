@@ -575,3 +575,108 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .drill-crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .drill-crumbs .linkish { border: none; background: none; padding: 0 2px; color: var(--accent); cursor: pointer; font: inherit; }
 .drill-crumbs .linkish:hover { text-decoration: underline; }
+
+/* ---------- 모바일 · 좁은 화면 (≤900px): 패널을 순서대로 세로로 쌓고, 탐색기는 오른쪽 위 토글 ---------- */
+.m-exp-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.m-exp-toggle.on { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
+.m-exp-backdrop { position: fixed; inset: 0; z-index: 1090; background: rgba(15, 23, 42, .35); }
+.m-exp-drawer {
+  position: fixed; top: 8px; right: 8px; z-index: 1100;
+  width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 16px 48px rgba(15, 23, 42, .3);
+}
+.m-exp-drawer .tree { flex: 1; min-height: 0; }
+
+@media (max-width: 900px) {
+  /* 화면 전체가 스크롤된다 */
+  .app { height: auto; min-height: 100vh; }
+
+  /* 상단 바: 1줄 = 로고 + (오른쪽 끝) 탐색기 토글, 2줄부터 = 탭 · 프로젝트 · 경로 */
+  .topbar { height: auto; flex-wrap: wrap; row-gap: 6px; padding: 6px 10px; gap: 8px; position: sticky; top: 0; z-index: 900; }
+  .topbar::before { content: ''; flex-basis: 100%; height: 0; order: 0; }
+  .topbar .brand { order: -2; }
+  .topbar .m-exp-toggle { order: -1; margin-left: auto; }
+  .topbar .spacer { display: none; }
+  .topbar .crumbs { flex: 1 1 100%; order: 1; }
+  .vtab { padding: 6px 10px; font-size: 13px; }
+  .vtip { display: none; }
+  .proj-chip { max-width: 160px; }
+
+  /* 분할 영역 → 세로로 쌓기 (경계선 끌기 없음) */
+  .ws-body, .v1-body, .v1-main, .v1-rows, .v1-split, .ws-top { flex: none; }
+  .ws-row { flex-direction: column; flex: none; }
+  .split, .split.row { flex-direction: column; gap: 8px; }
+  .split > .gutter { display: none; }
+  .split-pane { flex: none !important; flex-direction: column; overflow: visible; }
+  .split-pane > * { flex: none; }
+  .v1-main { padding: 8px; }
+
+  /* 코드 · 시각화 · 흐름도 · 설명 패널은 화면 높이 기준으로 고정 높이 (안에서 스크롤) */
+  .split-pane > .maxable.panel.col { height: 72vh; min-height: 360px; }
+  .split-pane > .maxable.panel.col:not(.maximized) { position: relative; }
+
+  /* 업무 학습 하단: 코드 설명 → 관계 · 파일 간 이동 → 개념 연결 순으로 */
+  .detail-wrap { overflow: visible; }
+  .detail-grid { height: auto; gap: 0; }
+  .detail-grid > .split-pane > div { max-height: 70vh; overflow: auto; }
+  .detail-grid > .split-pane + .gutter + .split-pane { border-top: 1px solid var(--border); }
+}
+
+/* 업무 구조 화면 (≤900px): 업무 기능 목록 → 분석도 순서로 쌓기 */
+@media (max-width: 900px) {
+  .ov-side { border-right: none; border: 1px solid var(--border); border-radius: 10px; max-height: 45vh; }
+  .ov-body { padding: 8px; }
+  .ov-main { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+  .ov-content { padding: 10px; overflow: visible; }
+  .ov-content.full { height: 75vh; min-height: 380px; }
+  .layer-wrap { grid-template-columns: 1fr; gap: 12px; }
+}
+
+/* 코드 탐색 화면 (≤900px): 터치용 안내 · 좁은 설명 칸 */
+@media (max-width: 900px) {
+  .ws-code-hint { display: none; }
+  .ws-body { padding: 8px 6px; }
+  .ws-layers { padding: 6px 8px; }
+  .feature-select { max-width: 100%; }
+  .navbar { flex-wrap: wrap; row-gap: 2px; }
+  .navbar .path { flex: 1 1 140px; }
+  .detail-grid > .split-pane > div > .panel-head { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+}
+@media (max-width: 560px) {
+  .explain dl { grid-template-columns: 1fr; gap: 2px; }
+  .explain dt { padding-top: 6px; }
+  .split-pane > .maxable.panel.col { height: 65vh; min-height: 320px; }
+}
+
+/* 가져오기 화면 (≤900px): 카드를 한 줄에 하나씩 */
+@media (max-width: 900px) {
+  .import-scroll { overflow: visible !important; }
+  .import { padding: 18px 12px 32px; overflow: visible; }
+  .import h1 { font-size: 19px; line-height: 1.35; }
+  .import-grid { grid-template-columns: 1fr; gap: 12px; margin-top: 14px; }
+  .import-card { padding: 14px; }
+  .import-card textarea { height: 160px; }
+  .engine { font-size: 12.5px; }
+  .recent-row { flex-wrap: wrap; gap: 6px; }
+  .recent-row > div { flex: 1 1 200px; }
+  /* iOS에서 입력할 때 화면이 확대되지 않도록 16px */
+  .import-card input.text, .import-card textarea { font-size: 16px; }
+}
+/* 터치 기기: 끌어다 놓기가 안 되므로 안내 상자를 숨기고 선택 버튼을 크게 */
+@media (max-width: 900px) and (pointer: coarse) {
+  .import-card .dropzone { display: none; }
+  .import-card label.btn { flex: 1 1 30%; justify-content: center; text-align: center; padding: 10px 8px; }
+}
+
+/* 이전판 예제 화면 (≤900px): 요구사항 → ① 소스코드 → ② 비즈니스 로직 → ③ 설명 → 실행 시각화 */
+@media (max-width: 900px) {
+  .v1-req { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; }
+  .v1-req .req-label { flex-basis: 100%; }
+  .filetabs { overflow-x: auto; flex-wrap: nowrap; }
+  .filetab { flex-shrink: 0; }
+  .sim-inputs label { flex: 1 1 130px; }
+  .sim-inputs input[type=number], .sim-inputs input[type=text], .sim-inputs input.wide { width: 100%; font-size: 16px; }
+  .stepper { flex-wrap: wrap; }
+  .m-exp-drawer .v1-side { overflow: auto; padding: 6px; }
+}

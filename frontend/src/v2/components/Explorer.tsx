@@ -1,4 +1,5 @@
 // 문법 학습 · 업무 학습이 함께 쓰는 Project Explorer (숨기기 / 보이기 상태도 공유)
+import { useEffect, useState } from 'react'
 import type { SourceFile } from '../types.ts'
 import { useV2 } from '../store.ts'
 import FileTree from './FileTree.tsx'
@@ -25,6 +26,38 @@ export default function Explorer({ files, active, highlight, hint, onOpen }: Pro
       </div>
       <FileTree files={files} active={active} highlight={highlight} onOpen={onOpen} />
     </section>
+  )
+}
+
+/** 모바일: 상단 오른쪽의 토글 버튼 + 누르면 오른쪽 위에서 내려오는 탐색기 (파일을 고르면 닫힌다) */
+export function MobileExplorer({ files, active, highlight, hint, onOpen }: Props) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+  return (
+    <>
+      <button type="button" className={`btn small m-exp-toggle ${open ? 'on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}
+        title={open ? '탐색기 닫기' : 'Project Explorer 열기'} aria-label={open ? 'Project Explorer 닫기' : 'Project Explorer 열기'}>
+        <SidebarIcon open={open} /><span>파일</span>
+      </button>
+      {open && (
+        <>
+          <div className="m-exp-backdrop" onClick={() => setOpen(false)} />
+          <section className="panel col explorer m-exp-drawer" title={hint}>
+            <div className="panel-head exp-head">
+              <span>Project Explorer</span>
+              <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Project Explorer 닫기">✕</button>
+            </div>
+            <div className="small muted" style={{ padding: '2px 10px' }}>{hint}</div>
+            <FileTree files={files} active={active} highlight={highlight} onOpen={(p) => { onOpen(p); setOpen(false) }} />
+          </section>
+        </>
+      )}
+    </>
   )
 }
 

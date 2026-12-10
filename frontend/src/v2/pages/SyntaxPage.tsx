@@ -7,7 +7,8 @@ import FlowCanvas from '../../common/FlowCanvas.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
-import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
+import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
+import { useMobile } from '../../common/useMobile.ts'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { useV2 } from '../store.ts'
 import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
@@ -29,6 +30,8 @@ export default function SyntaxPage() {
   const st = useV2()
   const { sel, openFile, reveal, explorerOpen } = st
   const navigate = useNavigate()
+  const mobile = useMobile()
+  const showExp = explorerOpen && !mobile
   const [fnPick, setFnPick] = useState<{ file: string; id: string } | null>(null)
   const [nodePick, setNodePick] = useState<{ key: string; id: string } | null>(null)
   const [sim, setSim] = useState<{ key: string; path: string[] } | null>(null)
@@ -100,7 +103,7 @@ export default function SyntaxPage() {
     if (n.stmts.length > 3) lines.push({ kind: 'note', text: `외 ${n.stmts.length - 3}문장` })
     callsIn(n).filter((c) => !n.locals?.some((l) => localBase(l.name) === c.name)).forEach((c) => lines.push({ kind: 'call', tag: '함수 호출', text: `${c.name}() → ${fileName(c.file)} · 위의 「→ ${c.name}() 흐름 보기」로 들어갈 수 있습니다` }))
     n.locals?.forEach((l) => lines.push({ kind: 'call', tag: '안쪽 함수', text: `${fnTitle(l.name)} — 위의 「${fnTitle(l.name)} 본문 흐름 보기」로 들어갈 수 있습니다` }))
-    if (lines.length && n.stmts.length) lines.push({ kind: 'note', text: '실행 순서는 아래 ③에서 단계별로 볼 수 있습니다' })
+    if (lines.length && n.stmts.length) lines.push({ kind: 'note', text: '실행 순서는 아래 ④에서 단계별로 볼 수 있습니다' })
     return lines.length ? { ...n, tip: { lines } } : n
   }) ?? [], [flow, nodePick, fnKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const node = nodePick && nodePick.key === fnKey ? byId.get(nodePick.id) ?? null : null
@@ -242,7 +245,7 @@ export default function SyntaxPage() {
 
   return (
     <div className="app">
-      <Topbar tab="syntax">
+      <Topbar tab="syntax" right={mobile ? <MobileExplorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} /> : undefined}>
         {file && <span className="crumb-file">{file.name}</span>}
         {ownerFn && <><span>›</span><span>{isTopSymbol(ownerFn) ? ownerFn.name : fnTitle(ownerFn.name)}</span></>}
         {fn && <><span>›</span><b>{isTopSymbol(fn) ? fn.name : fnTitle(fn.name)}</b></>}
@@ -259,9 +262,9 @@ export default function SyntaxPage() {
       )}
 
       <div className="ws-row">
-      {!explorerOpen && <ExplorerRail />}
-      <Split id="syn-body" className="v1-body" initial={explorerOpen ? [230, 1000] : [1]} min={explorerOpen ? [150, 560] : [560]}>
-        {explorerOpen && <Explorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} />}
+      {!explorerOpen && !mobile && <ExplorerRail />}
+      <Split id="syn-body" className="v1-body" initial={showExp ? [230, 1000] : [1]} min={showExp ? [150, 560] : [560]}>
+        {showExp && <Explorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} />}
 
         <main className="v1-main">
           <Split id="syn-main" dir="column" className="v1-rows" initial={[62, 38]} min={[200, 150]}>

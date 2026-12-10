@@ -186,7 +186,7 @@ export default function ImportPage() {
   return (
     <div className="app">
       <Topbar tab={next}><span>›</span><b>코드 넣기</b></Topbar>
-      <div style={{ flex: 1, overflow: 'auto' }}>
+      <div className="import-scroll" style={{ flex: 1, overflow: 'auto' }}>
         <div className="import">
           <h1>프로젝트를 통째로 넣으면 업무 구조부터 보여드립니다</h1>
           <div className="muted">

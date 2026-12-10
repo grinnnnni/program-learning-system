@@ -7,7 +7,8 @@ import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
 import IdentBar, { useIdent } from '../components/IdentBar.tsx'
-import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
+import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
+import { useMobile } from '../../common/useMobile.ts'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { fileName, type PickTarget } from '../views/shared.ts'
 import { featureAt, lineLinks } from '../explain.ts'
@@ -22,6 +23,8 @@ export default function WorkspacePage() {
   const st = useV2()
   const { sel, openFile, reveal, view, scenarioId, step, history, histIdx, explorerOpen } = st
   const navigate = useNavigate()
+  const mobile = useMobile()
+  const showExp = explorerOpen && !mobile
   // 업무 계층 단계 → 문법 학습 탭에서 그 단계의 코드 · 함수 흐름 보기
   const onViewPick = (t: PickTarget) => {
     st.pick(t)
@@ -82,7 +85,10 @@ export default function WorkspacePage() {
 
   return (
     <div className="app">
-      <Topbar tab="biz" right={<Link className="btn small" to="/v2/overview" title="업무 구조 화면으로">← 업무 구조</Link>}>
+      <Topbar tab="biz" right={<>
+        <Link className="btn small" to="/v2/overview" title="업무 구조 화면으로">← 업무 구조</Link>
+        {mobile && <MobileExplorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
+      </>}>
         <b title={f?.http ? `${f.http.method} ${f.http.path}` : undefined}>{f?.name ?? '코드 탐색'}</b>
         {f?.http && <span className="mono small crumb-sub">{f.http.method} {f.http.path}</span>}
       </Topbar>
@@ -99,9 +105,9 @@ export default function WorkspacePage() {
 
       <Split id="ws-body" dir="column" className="ws-body" initial={[70, 30]} min={[220, 110]}>
         <div className="ws-row">
-        {!explorerOpen && <ExplorerRail />}
-        <Split id="ws-top-v2" className="ws-top" initial={explorerOpen ? [180, 460, 760] : [460, 760]} min={explorerOpen ? [130, 300, 280] : [300, 280]}>
-          {explorerOpen && <Explorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
+        {!explorerOpen && !mobile && <ExplorerRail />}
+        <Split id="ws-top-v2" className="ws-top" initial={showExp ? [180, 460, 760] : [460, 760]} min={showExp ? [130, 300, 280] : [300, 280]}>
+          {showExp && <Explorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
 
           <MaxPanel title="코드" className="panel col">
             <div className="navbar">
@@ -117,7 +123,7 @@ export default function WorkspacePage() {
                 <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} />
               ) : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
             </div>
-            <div className="small muted" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · 이름 클릭: 정의·사용 위치 · <b>Ctrl+클릭</b>: 정의(호출 대상)로 이동 · ◀ ▶: 이동 이력</div>
+            <div className="small muted ws-code-hint" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · 이름 클릭: 정의·사용 위치 · <b>Ctrl+클릭</b>: 정의(호출 대상)로 이동 · ◀ ▶: 이동 이력</div>
           </MaxPanel>
 
           <MaxPanel title="시각화" className="panel col">

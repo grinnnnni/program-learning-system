@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router-dom'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
-import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
+import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
+import { useMobile } from '../../common/useMobile.ts'
 import LayerBar from '../components/LayerBar.tsx'
 import { LAYER_INFO } from '../types.ts'
 import { useV2 } from '../store.ts'
@@ -32,6 +33,8 @@ export default function OverviewPage() {
   const pick = useV2((s) => s.pick)
   const open = useV2((s) => s.open)
   const explorerOpen = useV2((s) => s.explorerOpen)
+  const mobile = useMobile()
+  const showExp = explorerOpen && !mobile
 
   if (!p) return null
 
@@ -44,7 +47,8 @@ export default function OverviewPage() {
 
   return (
     <div className="app">
-      <Topbar tab="biz">
+      <Topbar tab="biz" right={mobile ? <MobileExplorer files={p.files} active={null} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일 · 파일을 누르면 문법 학습 탭에서 엽니다"
+        onOpen={(path) => { open(path); navigate('/v2/syntax') }} /> : undefined}>
         <b>{f?.name ?? '전체 구조'}</b>
         {f?.http && <span className="mono small crumb-sub">{f.http.method} {f.http.path}</span>}
       </Topbar>
@@ -53,9 +57,9 @@ export default function OverviewPage() {
           onPick={(l) => onPick({ ranges: l.ranges, symbolId: l.first, label: `${LAYER_INFO[l.layer].title} 계층`, toSyntax: true })} />
       )}
       <div className="ws-row">
-      {!explorerOpen && <ExplorerRail />}
-      <Split id="ov-body" className="ov-body" initial={explorerOpen ? [210, 240, 1000] : [250, 1000]} min={explorerOpen ? [140, 170, 480] : [170, 480]}>
-        {explorerOpen && (
+      {!explorerOpen && !mobile && <ExplorerRail />}
+      <Split id="ov-body" className="ov-body" initial={showExp ? [210, 240, 1000] : [250, 1000]} min={showExp ? [140, 170, 480] : [170, 480]}>
+        {showExp && (
           <Explorer files={p.files} active={null} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일 · 파일을 누르면 문법 학습 탭에서 엽니다"
             onOpen={(path) => { open(path); navigate('/v2/syntax') }} />
         )}
