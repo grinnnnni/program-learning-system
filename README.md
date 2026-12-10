@@ -7,6 +7,11 @@
 | [frontend/](frontend/README.md) | 화면 (React + TypeScript + Vite) — 문법 학습 / 업무 학습 / 이전판 예제 |
 | [backend/](backend/README.md) | 분석 서버 (FastAPI + Tree-sitter + SQLAlchemy) |
 
+## 사전 준비
+cd backend && py -m venv .venv && pip install -r requirements.txt
+cd frontend && npm install
+
+
 ## 개발 실행
 
 ```bash
