@@ -105,6 +105,16 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .hl-range-gutter { background: #f5b400; width: 4px !important; margin-left: 3px; }
 .hl-exec { background: rgba(34, 197, 94, 0.22); }
 .hl-exec-gutter { background: #16a34a; width: 4px !important; margin-left: 3px; }
+/* 변수 정의 · 사용 위치 (VS Code의 기호 강조) */
+.id-ref { background: rgba(47, 111, 216, 0.18); border-radius: 2px; }
+.id-def { background: rgba(22, 163, 74, 0.2); outline: 1px solid #16a34a; border-radius: 2px; font-weight: 600; }
+.ident-bar { display: flex; flex-direction: column; gap: 3px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: #f6faf7; font-size: 12px; }
+.ident-bar .ib-row { display: flex; align-items: center; gap: 6px; }
+.ident-bar .ib-name { font-family: var(--mono); font-weight: 700; color: #14532d; }
+.ident-bar .ib-code { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; border-radius: 4px; background: #fff; border: 1px solid #d1e7d9; }
+.ident-bar .ib-code:hover { border-color: #16a34a; }
+.ident-bar .ib-code code { font-family: var(--mono); }
+.ident-bar .chips { display: flex; flex-wrap: wrap; gap: 3px; max-height: 48px; overflow: auto; }
 .hl-dim { opacity: .55; }
 .hl-concept { background: rgba(147, 51, 234, 0.13); }
 .hl-concept-gutter { background: #9333ea; width: 4px !important; margin-left: 3px; }

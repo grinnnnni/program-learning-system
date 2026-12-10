@@ -59,24 +59,54 @@ def parse_github(url: str) -> tuple[str, str, str | None] | None:
     return (m.group(1), m.group(2), m.group(3)) if m else None
 
 
+def _github_refusal(r: httpx.Response, has_token: bool) -> str:
+    """403 · 429 응답의 원인을 GitHub가 보낸 헤더 · 메시지로 구분한다 (토큰은 응답에 들어 있지 않다)."""
+    try:
+        r.read()
+        msg = str((r.json() or {}).get("message", ""))
+    except Exception:  # noqa: BLE001
+        msg = ""
+    low = msg.lower()
+    if r.headers.get("x-ratelimit-remaining") == "0" or r.status_code == 429 or "rate limit" in low:
+        reset = r.headers.get("x-ratelimit-reset")
+        when = ""
+        if reset and reset.isdigit():
+            when = f" {datetime.fromtimestamp(int(reset)).astimezone().strftime('%H:%M')} 이후 다시 시도하세요."
+        return ("GitHub 요청 한도를 넘었습니다." + when +
+                ("" if has_token else " 토큰을 넣으면 한도가 시간당 5,000회로 늘어납니다."))
+    if "saml" in low or r.headers.get("x-github-sso"):
+        return "이 저장소의 조직이 SSO(SAML)를 사용합니다. GitHub 토큰 설정에서 이 조직에 대해 'Configure SSO → Authorize'를 눌러 토큰을 승인하세요."
+    if "not accessible" in low or "personal access token" in low:
+        return ("토큰으로 이 저장소에 접근할 수 없습니다. Fine-grained 토큰이면 Repository access에 이 저장소를 넣고 "
+                "Permissions → Contents를 Read-only로 주세요. 조직 저장소면 조직이 fine-grained 토큰을 허용하는지도 확인하세요.")
+    detail = f" (GitHub: {msg[:200]})" if msg else ""
+    return "GitHub가 요청을 거절했습니다. 토큰에 이 저장소의 Contents 읽기 권한이 있는지 확인하세요." + detail
+
+
 def download_github(owner: str, repo: str, branch: str | None, token: str | None = None) -> Items:
-    """저장소 ZIP 아카이브를 내려받는다 (크기 제한). token이 있으면 비공개 저장소도 받는다.
+    """저장소 ZIP 아카이브를 내려받는다 (크기 제한). token이 있으면 API로 받아 비공개 저장소도 받고,
+    없으면 API 요청 한도를 쓰지 않는 일반 다운로드 주소로 공개 저장소를 받는다.
 
     token은 Authorization 헤더로만 보낸다 (URL · DB · 로그 · 오류 메시지에 넣지 않는다).
     GitHub는 내려받기용 주소(codeload)로 리다이렉트하는데, httpx는 다른 호스트로 갈 때 Authorization 헤더를 떼어 낸다.
     """
-    ref = f"/{branch}" if branch else ""
-    url = f"https://api.github.com/repos/{owner}/{repo}/zipball{ref}"
-    headers = {"User-Agent": "codeflow-analyzer", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        ref = f"/{branch}" if branch else ""
+        url = f"https://api.github.com/repos/{owner}/{repo}/zipball{ref}"
+        headers = {"User-Agent": "codeflow-analyzer", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+                   "Authorization": f"Bearer {token}"}
+    else:
+        # 토큰이 없으면 API(zipball)를 쓰지 않는다: 비인증 API는 IP당 시간당 60회라 금방 403이 난다.
+        # 일반 다운로드 주소(github.com/…/archive)는 API 요청 한도에 들어가지 않는다. HEAD = 기본 브랜치
+        url = f"https://github.com/{owner}/{repo}/archive/{branch or 'HEAD'}.zip"
+        headers = {"User-Agent": "codeflow-analyzer"}
     buf = bytearray()
     with httpx.Client(follow_redirects=True, timeout=60, headers=headers) as client:
         with client.stream("GET", url) as r:
             if r.status_code == 401:
                 raise ValueError("GitHub 토큰이 올바르지 않거나 만료되었습니다.")
-            if r.status_code == 403:
-                raise ValueError("GitHub가 요청을 거절했습니다. 토큰에 이 저장소의 Contents 읽기 권한이 있는지, 요청 한도를 넘지 않았는지 확인하세요.")
+            if r.status_code in (403, 429):
+                raise ValueError(_github_refusal(r, bool(token)))
             if r.status_code == 404:
                 raise ValueError(
                     "저장소를 찾을 수 없습니다. 주소와 브랜치를 확인하세요. 비공개 저장소라면 이 저장소에 접근할 수 있는 토큰이 필요합니다."

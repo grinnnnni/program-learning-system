@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 
 export type HighlightKind = 'range' | 'exec' | 'concept'
 export interface Highlight { start: number; end: number; kind: HighlightKind }
+/** 글자 단위 표시: 변수 정의(def) · 사용(ref) 위치 */
+export interface Mark { line: number; col: number; len: number; kind: 'def' | 'ref'; hover?: string }
 
 interface Props {
   path: string
@@ -12,7 +14,8 @@ interface Props {
   highlights: Highlight[]
   /** key가 바뀔 때마다 해당 라인으로 스크롤 */
   reveal?: { line: number; key: number } | null
-  onLineClick?: (line: number, opts: { ctrl: boolean }) => void
+  onLineClick?: (line: number, opts: { ctrl: boolean; column: number }) => void
+  marks?: Mark[]
 }
 
 const CLASS: Record<HighlightKind, [string, string]> = {
@@ -21,9 +24,10 @@ const CLASS: Record<HighlightKind, [string, string]> = {
   concept: ['hl-concept', 'hl-concept-gutter'],
 }
 
-export default function CodeEditor({ path, value, language, highlights, reveal, onLineClick }: Props) {
+export default function CodeEditor({ path, value, language, highlights, reveal, onLineClick, marks }: Props) {
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const decoRef = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null)
+  const markRef = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null)
   const clickRef = useRef(onLineClick)
   const [ready, setReady] = useState(false)
 
@@ -34,10 +38,11 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
   const handleMount: OnMount = (editor) => {
     editorRef.current = editor
     decoRef.current = editor.createDecorationsCollection()
+    markRef.current = editor.createDecorationsCollection()
     editor.onMouseDown((e) => {
       const line = e.target.position?.lineNumber
       if (!line) return
-      clickRef.current?.(line, { ctrl: e.event.ctrlKey || e.event.metaKey })
+      clickRef.current?.(line, { ctrl: e.event.ctrlKey || e.event.metaKey, column: e.target.position?.column ?? 0 })
     })
     setReady(true)
   }
@@ -51,6 +56,20 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
       })),
     )
   }, [highlights, ready, path, value])
+
+  useEffect(() => {
+    if (!ready || !markRef.current) return
+    markRef.current.set(
+      (marks ?? []).map((m) => ({
+        range: { startLineNumber: m.line, startColumn: m.col, endLineNumber: m.line, endColumn: m.col + m.len },
+        options: {
+          inlineClassName: m.kind === 'def' ? 'id-def' : 'id-ref',
+          hoverMessage: m.hover ? { value: m.hover } : undefined,
+          overviewRuler: { color: m.kind === 'def' ? '#16a34a' : '#2f6fd8', position: 4 },
+        },
+      })),
+    )
+  }, [marks, ready, path, value])
 
   useEffect(() => {
     if (!ready || !reveal || !editorRef.current) return
@@ -77,6 +96,9 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
         folding: true,
         lineDecorationsWidth: 12,
         renderLineHighlight: 'none',
+        // 같은 기호 강조는 직접 계산한 정의 · 사용 표시(marks)로 한다
+        occurrencesHighlight: 'off',
+        selectionHighlight: false,
         domReadOnly: true,
         padding: { top: 6 },
         fontFamily: "'JetBrains Mono', 'D2Coding', Consolas, monospace",

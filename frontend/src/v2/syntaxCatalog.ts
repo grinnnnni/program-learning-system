@@ -128,6 +128,7 @@ export const SYNTAX: SyntaxDoc[] = [
 export const KIND_DOC: Partial<Record<SyntaxKind, string>> = {
   if: 'if', switch: 'switch', for: 'for', foreach: 'foreach', while: 'while', do: 'while',
   try: 'try', catch: 'try', finally: 'try', throw: 'throw', return: 'return', break: 'break', continue: 'break', start: 'method', end: 'return',
+  iterate: 'stream', callback: 'lambda', define: 'method',
 }
 
 const langOf = (f: SourceFile): 'java' | 'js' | null =>

@@ -9,13 +9,38 @@ export type SyntaxKind =
   | 'start' | 'end' | 'statement' | 'call' | 'output'
   | 'if' | 'for' | 'foreach' | 'while' | 'do' | 'switch'
   | 'try' | 'catch' | 'finally' | 'return' | 'throw' | 'break' | 'continue'
+  | 'iterate' | 'callback' | 'define'
 
 export interface SStmt { text: string; s: number; e: number }
-export interface SNode extends FlowNodeSpec { kind: SyntaxKind; start: number; end: number; code: string; /** 이 단계에 들어 있는 문장(또는 조건식) */ stmts: SStmt[] }
+export interface SNode extends FlowNodeSpec { kind: SyntaxKind; start: number; end: number; code: string; /** 이 단계에 들어 있는 문장(또는 조건식) */ stmts: SStmt[]; /** 말풍선 첫 줄 설명 (콜백 반복 · 정의 등) */ note?: string; /** 이 단계가 정의하거나 호출하는 안쪽 함수 (본문 흐름도로 들어갈 수 있다) */ locals?: { id: string; name: string }[] }
 export interface SyntaxFlow { nodes: SNode[]; edges: FlowEdgeSpec[] }
 
 /** 문법 흐름도를 만들 수 있는 심볼 종류 */
 export const FN_KINDS = new Set(['method', 'constructor', 'function', 'component', 'hook', 'jsfunction'])
+
+/** 함수 밖(파일 최상위)에서 바로 실행되는 코드를 가짜 함수 하나로 다룬다 */
+export const TOP_SUFFIX = '#top'
+export const isTopSymbol = (s: CodeSymbol) => s.id.endsWith(TOP_SUFFIX)
+
+/** JS / TS 파일에 함수 밖 실행 코드가 있으면 '파일 최상위 코드' 심볼을 돌려준다 */
+export function topLevelSymbol(file: SourceFile, fns: CodeSymbol[]): CodeSymbol | null {
+  if (file.language !== 'javascript' && file.language !== 'typescript') return null
+  const { bare } = mask(file.lines, { backtick: true })
+  const inFn = (l: number) => fns.some((f) => l >= f.start && l <= f.end)
+  const has = bare.some((t, i) => {
+    const x = t.trim()
+    return !!x && !inFn(i + 1) && !/^(import\b|export\s+(type|interface)\b|[})\]]+[;,)]*$)/.test(x)
+  })
+  if (!has) return null
+  return { id: file.path + TOP_SUFFIX, kind: 'function', name: '파일 최상위 코드', file: file.path, start: 1, end: file.lines.length, layer: file.layer, annotations: [], params: '' }
+}
+
+/** 함수 안에서 정의한 함수(const f = () => {…} · function f() {…})를 가리키는 가짜 심볼 id 구분자: 부모id#local@줄:칸 */
+export const LOCAL_SEP = '#local@'
+export const isLocalSymbol = (s: CodeSymbol) => s.id.includes(LOCAL_SEP)
+
+/** 요소마다 콜백을 실행하는 배열 · 컬렉션 메서드 */
+const ITER = new Set(['forEach', 'map', 'filter', 'some', 'every', 'find', 'findIndex', 'findLast', 'findLastIndex', 'reduce', 'reduceRight', 'flatMap', 'sort', 'forEachOrdered', 'removeIf', 'replaceAll', 'anyMatch', 'allMatch', 'noneMatch', 'peek'])
 
 type EdgeKind = NonNullable<FlowEdgeSpec['kind']>
 type Stmt =
@@ -27,6 +52,16 @@ type Stmt =
   | { t: 'switch'; expr: string; s: number; e: number; cases: { label: string; arrow: boolean; s: number; body: Stmt[] }[] }
   | { t: 'case'; label: string; arrow: boolean; s: number }
   | { t: 'jump'; kind: 'return' | 'throw' | 'break' | 'continue'; text: string; s: number; e: number }
+  /** 호출 인자로 넘긴 콜백(화살표 함수 · 람다 · function)의 본문. iter면 요소마다 반복 */
+  | { t: 'cb'; iter: boolean; method: string; head: string; s: number; e: number; body: Stmt[]; expr?: boolean }
+  /** 중첩 함수 · 클래스 선언: 정의만 하고 지금 실행하지 않는다 */
+  | { t: 'def'; text: string; what: string; s: number; e: number; /** 함수면 시작 위치(매개변수 · function 키워드)와 이름. 조건부 함수(c ? f : g)는 갈래마다 하나 */ locs?: Loc[] }
+interface Loc { line: number; col: number; end: number; name: string; params: string }
+
+/** 안쪽 함수 이름 'small (far 참일 때)' → 호출할 때 쓰는 이름 'small' */
+export const localBase = (name: string) => name.replace(/\s.*$/, '')
+/** 화면 표시용: 'small (far 참일 때)' → 'small() (far 참일 때)', 'place' → 'place()' */
+export const fnTitle = (name: string, params = '') => name.includes(' ') ? name.replace(' ', `(${params}) `) : `${name}(${params})`
 
 const OPEN = '([{'
 const CLOSE = ')]}'
@@ -58,6 +93,161 @@ class Parser {
       else hi = mid - 1
     }
     return this.base + lo
+  }
+
+  /** 문자 위치 → 그 줄 안의 칸(0-based) */
+  col(pos: number) { return pos - this.starts[this.line(pos) - this.base] }
+
+  /** k에서 함수 식이 시작하면(async? function(…) · (…) => · x =>) 매개변수와 본문 시작 위치 */
+  fnExpr(k: number, b: number): { ps: number; params: string; body: number } | null {
+    const S = this.S
+    k = this.ws(k)
+    let p = k
+    if (this.word(p, 'async')) p = this.ws(p + 5)
+    if (this.word(p, 'function')) {
+      const q = S.indexOf('(', p)
+      if (q < 0 || q >= b) return null
+      const r = this.match(q)
+      let x = r + 1
+      while (x < b && S[x] !== '{') x = S[x] === '(' ? this.match(x) + 1 : x + 1
+      return x < b ? { ps: k, params: this.text(q + 1, r).trim(), body: x } : null
+    }
+    let pe: number
+    let params: string
+    if (S[p] === '(') { pe = this.match(p) + 1; params = this.text(p + 1, pe - 1) }
+    else {
+      let x = p
+      while (isWord(S[x])) x++
+      if (x === p || /^\d/.test(S[p])) return null
+      pe = x
+      params = this.text(p, x)
+    }
+    let x = this.ws(pe)
+    if (S[x] === ':') { // TS 반환 타입
+      let d = 0
+      for (; x < b; x++) {
+        const c = S[x]
+        if (OPEN.includes(c)) d++
+        else if (CLOSE.includes(c)) { if (d === 0) return null; d-- }
+        else if (d === 0 && S.startsWith('=>', x)) break
+      }
+    }
+    if (!S.startsWith('=>', x)) return null
+    return { ps: k, params: params.replace(/\s+/g, ' ').trim(), body: this.ws(x + 2) }
+  }
+
+  /** 식의 끝: 깊이 0의 ',' · ';' · 닫는 괄호, 또는 JS 줄바꿈 문장 끝 */
+  exprEnd(k: number, end: number) {
+    const S = this.S
+    const se = this.simpleEnd(k, end)
+    let d = 0
+    let t = 0
+    for (let x = k; x < se; x++) {
+      const c = S[x]
+      if (OPEN.includes(c)) d++
+      else if (CLOSE.includes(c)) { if (d === 0) return x; d-- }
+      else if (d === 0 && (c === ',' || c === ';')) return x
+      else if (d === 0 && c === '?' && S[x + 1] !== '.' && S[x + 1] !== '?' && S[x - 1] !== '?') t++
+      else if (d === 0 && c === ':') { if (t === 0) return x; t-- }
+    }
+    return se
+  }
+
+  /** 깊이 0에서 처음 나오는 대입 '=' (==, =>, <=, >=, != 제외) */
+  assignAt(a: number, b: number) {
+    const S = this.S
+    let d = 0
+    for (let x = a; x < b; x++) {
+      const c = S[x]
+      if (OPEN.includes(c)) d++
+      else if (CLOSE.includes(c)) d--
+      else if (d === 0 && c === '=' && S[x + 1] !== '=' && S[x + 1] !== '>' && !'=!<>+-*/%&|^?'.includes(S[x - 1])) return x
+    }
+    return -1
+  }
+
+  /**
+   * JS 선언 · 대입문: const a = …, b = () => {…} 를 선언 하나씩 나눈다.
+   * 값이 함수인 선언은 지금 실행하지 않으므로 '함수 정의'로, 나머지는 보통 문장(안의 콜백 펼침)으로.
+   */
+  declaration(i: number, end: number): { list: Stmt[]; next: number } | null {
+    if (!this.js) return null
+    const S = this.S
+    let k = i
+    if (this.word(k, 'export')) k = this.ws(k + 6)
+    const kw = ['const', 'let', 'var'].find((w) => this.word(k, w))
+    if (kw) k = this.ws(k + kw.length)
+    if (kw && this.word(k, 'enum')) return null
+    const e = this.simpleEnd(i, end)
+    const parts: [number, number][] = []
+    if (kw) {
+      let d = 0
+      let a = k
+      for (let j = k; j < e; j++) {
+        const c = S[j]
+        if (OPEN.includes(c)) d++
+        else if (CLOSE.includes(c)) d--
+        else if (c === ',' && d === 0) { parts.push([a, j]); a = j + 1 }
+      }
+      parts.push([a, e])
+    } else {
+      // 대입문 a.b = function … / x = () => … 만 다룬다
+      if (!/^[\w$]+(?:\s*\.\s*[\w$]+)*\s*=(?![=>])/.test(S.slice(i, Math.min(e, i + 200)))) return null
+      const eq = this.assignAt(i, e)
+      if (eq < 0 || !this.fnExpr(eq + 1, e)) return null
+      parts.push([i, e])
+    }
+
+    const out: Stmt[] = []
+    parts.forEach(([a, b], n) => {
+      a = this.ws(a)
+      if (a >= b) return
+      const eq = this.assignAt(a, b)
+      const name = (eq < 0 ? this.text(a, b) : this.text(a, eq)).replace(/:[\s\S]*$/, '').replace(/\s+/g, ' ').trim()
+      const f = eq < 0 ? null : this.fnExpr(eq + 1, b)
+      if (f && S.slice(this.ws(eq + 1), b).trim()) {
+        const fe = S[f.body] === '{' ? this.match(f.body) + 1 : this.exprEnd(f.body, b)
+        if (fe >= b - 1 || S.slice(fe, b).trim().replace(/[;,]/g, '') === '') {
+          out.push({ t: 'def', what: '함수', text: `${name}(${f.params})`, s: this.line(a), e: this.lastLine(a, b),
+            locs: [{ line: this.line(f.ps), col: this.col(f.ps), end: this.lastLine(a, b), name: name.replace(/^.*\./, ''), params: f.params }] })
+          return
+        }
+      }
+      // 조건에 따라 고르는 함수: x = cond ? (p) => … : () => …
+      if (eq > 0) {
+        // 깊이 0의 삼항 '?' (a?.b · a ?? b 는 제외)
+        let qm = -1
+        for (let x = eq + 1, d = 0; x < b; x++) {
+          const c = S[x]
+          if (OPEN.includes(c)) d++
+          else if (CLOSE.includes(c)) d--
+          else if (d === 0 && S.startsWith('=>', x)) break // 화살표 함수 본문 안의 ?는 그 함수의 것
+          else if (d === 0 && c === '?' && S[x + 1] !== '.' && S[x + 1] !== '?' && S[x - 1] !== '?') { qm = x; break }
+        }
+        if (qm > 0) {
+          const qa = qm + 1 // 참 갈래 시작
+          const colon = this.exprEnd(qa, b) // 참 갈래 끝(깊이 0의 ':')
+          if (S[colon] === ':') {
+            const cond = squash(this.text(eq + 1, qa - 1), 20)
+            const base = name.replace(/^.*\./, '')
+            const fa = this.fnExpr(qa, colon)
+            const fb = this.fnExpr(colon + 1, b)
+            if (fa || fb) {
+              const locs: Loc[] = []
+              if (fa) locs.push({ line: this.line(fa.ps), col: this.col(fa.ps), end: this.lastLine(qa, colon), name: `${base} (${cond} 참일 때)`, params: fa.params })
+              if (fb) locs.push({ line: this.line(fb.ps), col: this.col(fb.ps), end: this.lastLine(colon + 1, b), name: `${base} (${cond} 거짓일 때)`, params: fb.params })
+              out.push({ t: 'def', what: '함수', text: `${name} = ${cond} ? ${fa ? '함수' : '값'} : ${fb ? '함수' : '값'}`, s: this.line(a), e: this.lastLine(a, b), locs })
+              return
+            }
+          }
+        }
+      }
+      const from = n === 0 ? i : a
+      const cbs = this.callbacks(from, b)
+      if (cbs.length) out.push(...cbs)
+      else out.push({ t: 'simple', text: this.text(from, b).trim(), s: this.line(from), e: this.lastLine(from, b) })
+    })
+    return { list: out, next: e }
   }
 
   ws(i: number) {
@@ -254,16 +444,118 @@ class Parser {
 
     if (this.word(i, 'else')) return { list: [], next: i + 4 }
 
+    const def = this.definition(i, end)
+    if (def) return def
+    const dec = this.declaration(i, end)
+    if (dec) return dec
+
     for (const kw of ['return', 'throw', 'break', 'continue'] as const) {
       if (!this.word(i, kw)) continue
       const e = this.simpleEnd(i, end)
-      return { list: [{ t: 'jump', kind: kw, text: this.text(i, e), s: this.line(i), e: this.lastLine(i, e) }], next: e }
+      const jump: Stmt = { t: 'jump', kind: kw, text: this.text(i, e), s: this.line(i), e: this.lastLine(i, e) }
+      return { list: [...(kw === 'return' ? this.callbacks(i, e) : []), jump], next: e }
     }
 
     const e = this.simpleEnd(i, end)
     const txt = this.text(i, e).trim()
     if (!txt) return { list: [], next: e + 1 }
+    const cbs = this.callbacks(i, e)
+    if (cbs.length) return { list: cbs, next: e }
     return { list: [{ t: 'simple', text: txt, s: this.line(i), e: this.lastLine(i, e) }], next: e }
+  }
+
+  /** JS 중첩 함수 · 클래스 · 인터페이스 선언(export 포함): 본문은 지금 실행되지 않으므로 상자 하나로 */
+  definition(i: number, end: number): { list: Stmt[]; next: number } | null {
+    if (!this.js) return null
+    const S = this.S
+    let k = i
+    if (this.word(k, 'export')) { k = this.ws(k + 6); if (this.word(k, 'default')) k = this.ws(k + 7) }
+    for (const w of ['declare', 'abstract', 'async']) if (this.word(k, w)) k = this.ws(k + w.length)
+    const kw = ['function', 'class', 'interface', 'enum'].find((w) => this.word(k, w))
+    if (!kw) return null
+    const what = kw === 'function' ? '함수' : kw === 'interface' ? '인터페이스' : kw === 'enum' ? '열거형' : '클래스'
+    let b = k + kw.length
+    if (kw === 'function') {
+      const q = S.indexOf('(', b)
+      if (q < 0 || q >= end) return null
+      b = this.match(q) + 1
+    }
+    while (b < end && S[b] !== '{' && S[b] !== ';') b = S[b] === '(' ? this.match(b) + 1 : b + 1
+    if (S[b] !== '{') return null
+    const j = this.match(b)
+    const head = this.text(i, b).replace(/\s+/g, ' ').trim()
+    const nm = kw === 'function' ? /function\s*\*?\s*([\w$]+)/.exec(S.slice(k, b))?.[1] : undefined
+    const f = nm ? this.fnExpr(k, j + 1) : null
+    const locs = nm && f ? [{ line: this.line(f.ps), col: this.col(f.ps), end: this.line(j), name: nm, params: f.params }] : undefined
+    return { list: [{ t: 'def', text: head, what, s: this.line(i), e: this.line(j), locs }], next: j + 1 }
+  }
+
+  /** 문장 [i, e) 안에서 호출 인자로 넘긴 콜백(본문이 있는 함수)을 실행 순서대로 찾는다 */
+  callbacks(i: number, e: number): Stmt[] {
+    const S = this.S
+    const arrow = this.js ? '=>' : '->'
+    const out: Stmt[] = []
+    const stack: number[] = []
+    let j = i
+    while (j < e) {
+      const c = S[j]
+      if (OPEN.includes(c)) { stack.push(j); j++; continue }
+      if (CLOSE.includes(c)) { stack.pop(); j++; continue }
+      const top = stack[stack.length - 1]
+      if (top === undefined || S[top] !== '(') { j++; continue }
+
+      // 콜백: (a, b) => { … } · x -> { … } · function (x) { … }
+      let headEnd = -1
+      let paramsStart = -1
+      const isArrow = S.startsWith(arrow, j)
+      if (isArrow) {
+        let k = j - 1
+        while (k > top && /\s/.test(S[k])) k--
+        if (S[k] === ')') {
+          let d = 0
+          for (; k > top; k--) { if (S[k] === ')') d++; else if (S[k] === '(') { d--; if (d === 0) break } }
+        } else while (k > top + 1 && isWord(S[k - 1])) k--
+        const a = /\basync\s*$/.exec(S.slice(top + 1, k))
+        paramsStart = a ? top + 1 + a.index : k
+        headEnd = j + 2
+      } else if (this.js && this.word(j, 'function')) {
+        const q = S.indexOf('(', j)
+        if (q > 0 && q < e) { paramsStart = j; headEnd = this.match(q) + 1 }
+      }
+      if (headEnd < 0) { j++; continue }
+
+      const method = /([\w$]+)\s*$/.exec(S.slice(Math.max(i, top - 60), top))?.[1] ?? ''
+      const iter = ITER.has(method)
+      const head = (out.length === 0 ? this.text(i, headEnd) : `….${method}(${this.text(paramsStart, headEnd)}`).trim().replace(/^return\s+/, '')
+      const k = this.ws(headEnd)
+      if (S[k] === '{') {
+        const bEnd = this.match(k)
+        out.push({ t: 'cb', iter, method, head, s: this.line(paramsStart), e: this.line(bEnd), body: this.list(k + 1, bEnd) })
+        j = bEnd + 1
+        continue
+      }
+      if (iter && isArrow) {
+        // 식 본문: 콜백 인자의 끝(깊이 0의 ',' 또는 닫는 괄호)까지가 반환값
+        let d = 0
+        let x = k
+        for (; x < e; x++) {
+          const ch = S[x]
+          if (OPEN.includes(ch)) d++
+          else if (CLOSE.includes(ch)) { if (d === 0) break; d-- }
+          else if (ch === ',' && d === 0) break
+        }
+        const body = this.text(k, x).trim()
+        if (body) {
+          const inner = this.callbacks(k, x)
+          out.push({ t: 'cb', iter, method, head, expr: true, s: this.line(paramsStart), e: this.lastLine(k, x),
+            body: [...inner, { t: 'jump', kind: 'return', text: 'return ' + body, s: this.line(k), e: this.lastLine(k, x) }] })
+        }
+        j = x
+        continue
+      }
+      j = headEnd
+    }
+    return out
   }
 }
 
@@ -271,7 +563,24 @@ class Parser {
 // 순서도 만들기
 // ---------------------------------------------------------------------------
 interface Pend { from: string; kind?: EdgeKind; label?: string }
-interface Ctx { brk: Pend[] | null; cont: string | null; catches: string[] | null }
+interface Ctx { brk: Pend[] | null; cont: string | null; catches: string[] | null; /** 콜백 안의 return이 가는 곳 */ ret?: { list: Pend[]; label: string } | null }
+
+/** 콜백 메서드별 [반복 간선 이름, 설명] */
+function iterInfo(method: string): [string, string] {
+  switch (method) {
+    case 'sort': return ['비교마다', 'sort(): 두 요소(a, b)를 비교할 때마다 콜백을 실행해 순서를 정한다. 결과가 음수면 a가 앞, 양수면 b가 앞. 원래 배열이 바뀐다.']
+    case 'map': return ['요소마다', 'map(): 요소를 하나씩 꺼내 콜백을 실행하고, 콜백이 돌려준 값들로 새 배열을 만든다.']
+    case 'filter': return ['요소마다', 'filter(): 요소를 하나씩 꺼내 콜백을 실행하고, 결과가 true인 요소만 모아 새 배열을 만든다.']
+    case 'flatMap': return ['요소마다', 'flatMap(): 요소마다 콜백이 돌려준 배열을 한 겹 펼쳐 이어 붙인 새 배열을 만든다.']
+    case 'some': case 'anyMatch': return ['요소마다', method + '(): 요소마다 콜백을 실행하다가 true가 하나라도 나오면 바로 멈추고 true를 돌려준다. 끝까지 없으면 false.']
+    case 'every': case 'allMatch': return ['요소마다', method + '(): 요소마다 콜백을 실행하다가 false가 나오면 바로 멈추고 false를 돌려준다. 모두 true면 true.']
+    case 'noneMatch': return ['요소마다', 'noneMatch(): 콜백 결과가 하나도 true가 아니면 true를 돌려준다.']
+    case 'find': case 'findLast': return ['요소마다', method + '(): 콜백 결과가 true인 첫 요소를 찾으면 바로 멈추고 그 요소를 돌려준다. 없으면 undefined.']
+    case 'findIndex': case 'findLastIndex': return ['요소마다', method + '(): 콜백 결과가 true인 첫 요소의 위치(번호)를 돌려준다. 없으면 -1.']
+    case 'reduce': case 'reduceRight': return ['요소마다', method + '(): 요소를 하나씩 꺼내 「지금까지의 누적값」과 함께 콜백을 실행하고, 콜백이 돌려준 값이 다음 누적값이 된다.']
+    default: return ['요소마다', method + '(): 배열(컬렉션)의 요소를 하나씩 꺼내 콜백 본문을 실행한다. 요소 수만큼 반복한다.']
+  }
+}
 
 const squash = (s: string, n = 46) => {
   const t = s.replace(/\s+/g, ' ').replace(/[;,]\s*$/, '').trim()
@@ -285,7 +594,7 @@ function simpleKind(text: string): 'statement' | 'call' | 'output' {
 }
 
 const NODE_TYPE: Record<SyntaxKind, string> = {
-  start: 'START', end: 'END', statement: 'PROCESS', call: 'FUNCTION', output: 'OUTPUT',
+  start: 'START', end: 'END', statement: 'PROCESS', call: 'FUNCTION', output: 'OUTPUT', iterate: 'LOOP', callback: 'FUNCTION', define: 'PROCESS',
   if: 'CONDITION', for: 'LOOP', foreach: 'LOOP', while: 'LOOP', do: 'LOOP', switch: 'CONDITION',
   try: 'TRY', catch: 'EXCEPTION', finally: 'PROCESS', return: 'OUTPUT', throw: 'ERROR', break: 'PROCESS', continue: 'PROCESS',
 }
@@ -295,8 +604,26 @@ class Builder {
   edges: FlowEdgeSpec[] = []
   endId = ''
   private lines: string[]
+  private owner: string
 
-  constructor(lines: string[]) { this.lines = lines }
+  constructor(lines: string[], owner: string) { this.lines = lines; this.owner = owner }
+
+  /** 안쪽 함수 정의 상자: 이어진 정의(const X = …, Y = …)는 상자 하나로 */
+  defs(list: Extract<Stmt, { t: 'def' }>[], cur: Pend[]): Pend[] {
+    const s = list[0].s
+    const e = list[list.length - 1].e
+    const names = list.map((d) => squash(d.text.replace(/\{$/, ''), list.length > 1 ? 24 : 38))
+    const label = list.length > 1
+      ? `함수 정의: ${names.slice(0, 3).join(', ')}${list.length > 3 ? ` 외 ${list.length - 3}개` : ''}`
+      : `${list[0].what} 정의: ${names[0]}`
+    const D = this.add('define', label, s, e, `정의만 함 · 호출될 때 실행 · ${s === e ? `L${s}` : `L${s}-${e}`}`, list.map((d) => ({ text: d.text, s: d.s, e: d.e })))
+    const n = this.nodes[this.nodes.length - 1]
+    const locals = list.flatMap((d) => d.locs ?? []).map((l) => ({ id: `${this.owner}${LOCAL_SEP}${l.line}:${l.col}`, name: l.name }))
+    if (locals.length) n.locals = locals
+    n.note = `${list.length > 1 ? '함수들을' : list[0].what === '열거형' ? '열거형을' : list[0].what + '를'} 만들어 이름에 담아 두기만 하고, 본문은 지금 실행하지 않는다. 나중에 ${locals[0] ? localBase(locals[0].name) : '이름'}(…)처럼 호출할 때 실행된다.${locals.length ? ' 상자를 고른 뒤 위의 「본문 흐름 보기」로 안쪽 흐름을 볼 수 있다.' : ''}`
+    this.link(cur, D)
+    return [{ from: D }]
+  }
 
   add(kind: SyntaxKind, label: string, s: number, e: number, sub?: string, stmts: SStmt[] = []): string {
     const id = `n${this.nodes.length}`
@@ -312,7 +639,9 @@ class Builder {
   seq(stmts: Stmt[], pend: Pend[], ctx: Ctx): Pend[] {
     let cur = pend
     let buf: Extract<Stmt, { t: 'simple' }>[] = []
+    let dbuf: Extract<Stmt, { t: 'def' }>[] = []
     const flush = () => {
+      if (dbuf.length) { cur = this.defs(dbuf, cur); dbuf = [] }
       if (!buf.length) return
       const kind = simpleKind(buf[0].text)
       const s = buf[0].s
@@ -324,8 +653,13 @@ class Builder {
     }
 
     for (const st of stmts) {
+      if (st.t === 'def') {
+        if (buf.length || dbuf.length >= 6) flush()
+        dbuf.push(st)
+        continue
+      }
       if (st.t === 'simple') {
-        if (buf.length && (buf.length >= 4 || simpleKind(buf[0].text) !== simpleKind(st.text))) flush()
+        if (dbuf.length || (buf.length && (buf.length >= 4 || simpleKind(buf[0].text) !== simpleKind(st.text)))) flush()
         buf.push(st)
         continue
       }
@@ -393,10 +727,32 @@ class Builder {
       }
       case 'case':
         return cur
+      case 'def':
+        return this.defs([st], cur)
+      case 'cb': {
+        const lines = st.s === st.e ? `L${st.s}` : `L${st.s}-${st.e}`
+        const label = squash(st.head, 40) + (st.expr ? ' …' : ' { … }')
+        const ret: Pend[] = []
+        if (st.iter) {
+          const [each, note] = iterInfo(st.method)
+          const L = this.add('iterate', label, st.s, st.s, `${st.method} 콜백 · ${each} 실행 · ${lines}`)
+          this.nodes[this.nodes.length - 1].note = note
+          this.link(cur, L)
+          const ex = this.seq(st.body, [{ from: L, kind: 'true', label: each }], { brk: null, cont: null, catches: ctx.catches, ret: { list: ret, label: '다음 요소로' } })
+          this.link([...ex, ...ret].map((p) => ({ ...p, kind: p.kind === 'true' || p.kind === 'false' ? p.kind : 'loop' as const })), L)
+          return [{ from: L, kind: 'false', label: '모든 요소 처리 후' }]
+        }
+        const K = this.add('callback', label, st.s, st.s, `콜백 함수 · 호출될 때 실행 · ${lines}`)
+        this.nodes[this.nodes.length - 1].note = `${st.method || '함수'}()에 넘긴 콜백 함수. 넘겨받은 쪽이 호출할 때(이벤트 · 응답 도착 등) 본문이 실행된다.`
+        this.link(cur, K)
+        const ex = this.seq(st.body, [{ from: K, label: '콜백 실행' }], { brk: null, cont: null, catches: null, ret: { list: ret, label: '콜백 끝' } })
+        return [...ex, ...ret]
+      }
       case 'jump': {
         if (st.kind === 'return') {
           const R = this.add('return', squash(st.text), st.s, st.e, undefined, [{ text: st.text, s: st.s, e: st.e }])
           this.link(cur, R)
+          if (ctx.ret) { ctx.ret.list.push({ from: R, label: ctx.ret.label }); return [] }
           this.link([{ from: R, label: '값 반환' }], this.endId)
           return []
         }
@@ -422,44 +778,119 @@ class Builder {
   }
 }
 
-/** 심볼(함수 · 메서드 · 컴포넌트)의 순서도 */
-export function buildSyntaxFlow(file: SourceFile, fn: CodeSymbol): SyntaxFlow {
+interface Parsed { P: Parser; stmts: Stmt[]; hasBody: boolean; local: { params: string } | null }
+
+/** 같은 파일을 여러 번 읽을 때(안쪽 함수 찾기) mask를 다시 하지 않는다 */
+const maskCache = new WeakMap<string[], ReturnType<typeof mask>>()
+
+/** 심볼의 본문을 구문 목록으로 읽는다 (보통 함수 · 파일 최상위 · 안쪽 함수) */
+function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
   const js = file.language === 'javascript' || file.language === 'typescript'
-  const { code, bare } = mask(file.lines, { backtick: js, html: /\.(jsp|html?)$/i.test(file.path) })
+  let masked = maskCache.get(file.lines)
+  if (!masked) { masked = mask(file.lines, { backtick: js, html: /\.(jsp|html?)$/i.test(file.path) }); maskCache.set(file.lines, masked) }
+  const { code, bare } = masked
   const s0 = Math.max(1, fn.start)
   const e0 = Math.min(file.lines.length, Math.max(fn.end, fn.start))
   const S = bare.slice(s0 - 1, e0).join('\n')
   const C = code.slice(s0 - 1, e0).join('\n')
   const P = new Parser(S, C, s0, js)
-  const B = new Builder(file.lines)
 
-  const startId = B.add('start', `${fn.name}(${squash(fn.params ?? '', 30)})`, fn.start, fn.start, `${fn.kind === 'component' ? '컴포넌트' : fn.kind === 'constructor' ? '생성자' : '함수'} 시작 · L${fn.start}`)
-  B.endId = `n_end`
+  if (isTopSymbol(fn)) return { P, stmts: P.list(0, S.length), hasBody: true, local: null }
+
+  // 안쪽 함수: id 끝의 '줄:칸'이 매개변수(또는 function 키워드) 시작 위치
+  const li = fn.id.lastIndexOf(LOCAL_SEP)
+  if (li >= 0) {
+    const col = Number(fn.id.slice(li + LOCAL_SEP.length).split(':')[1]) || 0
+    const f = P.fnExpr(col, S.length)
+    if (!f) return { P, stmts: [], hasBody: false, local: { params: '' } }
+    if (S[f.body] === '{') return { P, stmts: P.list(f.body + 1, P.match(f.body)), hasBody: true, local: { params: f.params } }
+    const e = P.exprEnd(f.body, S.length)
+    const body = C.slice(f.body, e).trim()
+    return { P, stmts: [...P.callbacks(f.body, e), { t: 'jump', kind: 'return', text: 'return ' + body, s: P.line(f.body), e: P.lastLine(f.body, e) }], hasBody: true, local: { params: f.params } }
+  }
 
   // 함수 본문 찾기: 첫 매개변수 괄호 다음의 '{' 또는 '=>'
-  let stmts: Stmt[] = []
-  let hasBody = false
   const paren = S.indexOf('(')
   if (paren >= 0) {
     const q = P.match(paren)
     for (let j = q + 1; j < S.length; j++) {
       if (S.startsWith('=>', j)) {
         const k = P.ws(j + 2)
-        hasBody = true
-        if (S[k] === '{') stmts = P.list(k + 1, P.match(k))
-        else {
-          const e = P.simpleEnd(k, S.length)
-          stmts = [{ t: 'jump', kind: 'return', text: 'return ' + C.slice(k, e).trim(), s: P.line(k), e: P.lastLine(k, e) }]
-        }
-        break
+        if (S[k] === '{') return { P, stmts: P.list(k + 1, P.match(k)), hasBody: true, local: null }
+        const e = P.simpleEnd(k, S.length)
+        return { P, stmts: [{ t: 'jump', kind: 'return', text: 'return ' + C.slice(k, e).trim(), s: P.line(k), e: P.lastLine(k, e) }], hasBody: true, local: null }
       }
-      if (S[j] === '{') { hasBody = true; stmts = P.list(j + 1, P.match(j)); break }
+      if (S[j] === '{') return { P, stmts: P.list(j + 1, P.match(j)), hasBody: true, local: null }
       if (S[j] === ';') break // 추상 · 인터페이스 메서드
     }
   }
+  return { P, stmts: [], hasBody: false, local: null }
+}
+
+/** 구문 트리 안의 함수 정의(안쪽 함수)를 모두 찾는다. 콜백 · 조건 · 반복 안쪽까지 */
+function defsIn(stmts: Stmt[], out: Extract<Stmt, { t: 'def' }>[] = []) {
+  for (const st of stmts) {
+    switch (st.t) {
+      case 'def': if (st.locs?.length) out.push(st); break
+      case 'if': defsIn(st.then, out); if (st.els) defsIn(st.els, out); break
+      case 'loop': case 'do': case 'cb': defsIn(st.body, out); break
+      case 'try': defsIn(st.body, out); st.catches.forEach((c) => defsIn(c.body, out)); if (st.fin) defsIn(st.fin.body, out); break
+      case 'switch': st.cases.forEach((c) => defsIn(c.body, out)); break
+    }
+  }
+  return out
+}
+
+/**
+ * 함수 안에서 정의한 함수들(안쪽 함수)을 가짜 심볼로 돌려준다. owner = 바깥 함수 id.
+ * 안쪽 함수 안의 안쪽 함수도 depth 단계까지 찾는다.
+ */
+export function localFunctions(file: SourceFile, fn: CodeSymbol, depth = 3): CodeSymbol[] {
+  if (file.language !== 'javascript' && file.language !== 'typescript') return []
+  const out: CodeSymbol[] = []
+  for (const d of defsIn(parseSymbol(file, fn).stmts)) {
+    for (const loc of d.locs!) {
+      const sym: CodeSymbol = { id: `${fn.id}${LOCAL_SEP}${loc.line}:${loc.col}`, kind: 'function', name: loc.name, file: file.path, start: loc.line, end: Math.max(loc.line, loc.end), layer: fn.layer, owner: fn.id, annotations: [], params: loc.params }
+      out.push(sym)
+      if (depth > 1) out.push(...localFunctions(file, sym, depth - 1))
+    }
+  }
+  return out
+}
+
+/**
+ * 심볼(함수 · 메서드 · 컴포넌트 · 안쪽 함수)의 순서도.
+ * locals: 이 파일의 안쪽 함수 목록. 주면 그 함수를 호출하는 단계에 '본문 흐름 보기' 연결을 단다.
+ */
+export function buildSyntaxFlow(file: SourceFile, fn: CodeSymbol, locals: CodeSymbol[] = []): SyntaxFlow {
+  const { stmts, hasBody, local } = parseSymbol(file, fn)
+  const B = new Builder(file.lines, fn.id)
+
+  const top = isTopSymbol(fn)
+  const startId = top
+    ? B.add('start', `${file.name} 실행`, 1, 1, '파일을 불러올 때 위에서부터 차례로 실행')
+    : B.add('start', fnTitle(fn.name, squash(local?.params ?? fn.params ?? '', 30)), fn.start, fn.start, `${local ? '안쪽 함수' : fn.kind === 'component' ? '컴포넌트' : fn.kind === 'constructor' ? '생성자' : '함수'} 시작 · L${fn.start}`)
+  B.endId = `n_end`
 
   const ex = B.seq(stmts, [{ from: startId }], { brk: null, cont: null, catches: null })
-  B.nodes.push({ id: B.endId, kind: 'end', type: 'END', label: hasBody ? '함수 종료' : '본문 없음 (인터페이스 · 추상 메서드)', sub: `L${fn.end}`, start: fn.end, end: fn.end, code: '', stmts: [] })
+  B.nodes.push({ id: B.endId, kind: 'end', type: 'END', label: top ? '파일 실행 끝' : hasBody ? '함수 종료' : '본문 없음 (인터페이스 · 추상 메서드)', sub: `L${fn.end}`, start: fn.end, end: fn.end, code: '', stmts: [] })
   B.link(ex, B.endId)
+
+  // 안쪽 함수를 호출하는 단계: 이 함수와 바깥 함수들에서 정의한 안쪽 함수 이름으로 찾는다
+  if (locals.length) {
+    const scope = new Set<string>()
+    for (let id: string | undefined = fn.id; id; id = locals.find((l) => l.id === id)?.owner) scope.add(id)
+    const visible = locals.filter((l) => l.owner && scope.has(l.owner) && l.id !== fn.id)
+    if (visible.length) {
+      for (const n of B.nodes) {
+        if (n.kind === 'define' || n.kind === 'start' || !n.stmts.length) continue
+        const text = n.stmts.map((x) => x.text).join('\n')
+        const hit = visible.filter((l) => new RegExp(`(^|[^\\w$.])${localBase(l.name).replace(/\$/g, '\\$')}\\s*\\(`).test(text))
+        const seen = new Set<string>()
+        const list = hit.filter((l) => !seen.has(l.name) && seen.add(l.name)).map((l) => ({ id: l.id, name: l.name }))
+        if (list.length) n.locals = list
+      }
+    }
+  }
   return { nodes: B.nodes, edges: B.edges }
 }

@@ -6,6 +6,7 @@ import MaxPanel from '../../common/MaxPanel.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
+import IdentBar, { useIdent } from '../components/IdentBar.tsx'
 import Explorer, { ExplorerRail } from '../components/Explorer.tsx'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { fileName, type PickTarget } from '../views/shared.ts'
@@ -40,6 +41,7 @@ export default function WorkspacePage() {
   }, [p, f, openFile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const file = p?.files.find((x) => x.path === openFile) ?? null
+  const ident = useIdent(p, file)
   const chainFiles = useMemo(() => new Set(f && p ? f.chain.map((id) => p.symbols.find((s) => s.id === id)?.file).filter(Boolean) as string[] : []), [p, f])
 
   const execStep = useMemo(() => {
@@ -56,8 +58,9 @@ export default function WorkspacePage() {
 
   if (!p) return null
 
-  const onLineClick = (line: number, opts: { ctrl: boolean }) => {
+  const onLineClick = (line: number, opts: { ctrl: boolean; column: number }) => {
     if (!file) return
+    if (ident.onClick(line, opts.column, opts.ctrl)) return
     if (opts.ctrl) {
       const target = lineLinks(p, file.path, line).callees[0]?.target
       if (target?.file) { st.pick({ ranges: [{ file: target.file, start: target.start, end: target.end }], symbolId: target.id }); return }
@@ -108,12 +111,13 @@ export default function WorkspacePage() {
               {file && <span className="badge" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }}>{LAYER_INFO[file.layer].title}</span>}
               {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
             </div>
+            {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
             <div className="grow">
               {file ? (
-                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} />
+                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} />
               ) : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
             </div>
-            <div className="small muted" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · <b>Ctrl+클릭</b>: 호출 대상 파일로 이동 · ◀ ▶: 이동 이력</div>
+            <div className="small muted" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · 이름 클릭: 정의·사용 위치 · <b>Ctrl+클릭</b>: 정의(호출 대상)로 이동 · ◀ ▶: 이동 이력</div>
           </MaxPanel>
 
           <MaxPanel title="시각화" className="panel col">
