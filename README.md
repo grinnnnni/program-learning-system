@@ -48,3 +48,6 @@ docker run -p 8000:8000 -e DATABASE_URL=postgres://user:pw@host:5432/codeflow co
 - `main` 브랜치에 push 하면 자동으로 다시 배포된다 (`autoDeploy`).
 
 공개 접속 시 업로드한 프로젝트는 올린 브라우저에서만 보인다 (브라우저별 키 · `X-Client-Key`). 로그인 기능은 아니므로 민감한 코드는 올리지 않는다.
+
+## 깃허브 토큰
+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
