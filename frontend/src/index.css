@@ -680,3 +680,22 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
   .stepper { flex-wrap: wrap; }
   .m-exp-drawer .v1-side { overflow: auto; padding: 6px; }
 }
+
+/* 업무 구조 화면 세부 (≤900px): 관점 전환 바 · 계층 카드 · 다른 분석도 카드 */
+@media (max-width: 900px) {
+  .ov-side { padding: 10px 8px; }
+  .feature-item { padding: 10px; }
+  .persp-bar { padding: 6px 8px; gap: 4px; padding-right: 40px; }
+  .persp-q { padding: 6px 10px; flex-wrap: wrap; row-gap: 2px; }
+  .layer-stack { padding: 10px; }
+  .layer-card { padding: 10px; }
+  .layer-card .lc-files, .layer-card .lc-sym { word-break: break-all; }
+  .layer-link .ll-detail { text-align: center; word-break: break-all; }
+  .step-row { padding: 8px; }
+  .step-row > span:last-child { display: none; }
+}
+@media (min-width: 561px) and (max-width: 900px) {
+  /* 태블릿 폭: 「다른 분석도로 보기」 카드를 두 줄로 */
+  .goto-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .goto-grid > .panel, .goto-grid > .small { grid-column: 1 / -1; }
+}

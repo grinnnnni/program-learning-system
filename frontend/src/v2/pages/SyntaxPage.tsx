@@ -20,6 +20,7 @@ import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
 import { fileName } from '../views/shared.ts'
 import { LAYER_INFO, type CodeSymbol } from '../types.ts'
 import { useProjectFeature } from './useProject.ts'
+import { blockAt, braceBlocks } from '../codeBlocks.ts'
 
 const EMPTY_FF: FileFns = { fns: [], visible: [], locals: [], rawLocals: [], canon: (id) => id, parentOf: new Map(), byId: new Map() }
 
@@ -61,6 +62,8 @@ export default function SyntaxPage() {
     return out
   }, [visibleFns, locals, parentOf])
   const ident = useIdent(p, file)
+  // 줄을 누르면 그 줄을 감싸는 { } 블록 전체를 한 묶음으로 고른다
+  const blocks = useMemo(() => (file ? braceBlocks(file.content) : []), [file])
   const selLine = sel.line && sel.line.file === filePath ? sel.line.line : null
 
   const fn: CodeSymbol | null = useMemo(() => {
@@ -152,6 +155,14 @@ export default function SyntaxPage() {
     setFnPick(null)
     setNodePick(null)
     st.pickLine(file.path, line)
+    // 블록 단위 선택: 줄이 속한 함수 안에서 가장 안쪽 { } 블록 (함수 밖 · 블록이 없으면 그 줄만)
+    const owner = [...visibleFns, ...locals.filter((l) => l.end > l.start)]
+      .filter((s) => line >= s.start && line <= s.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]
+    const b = owner ? blockAt(blocks, file.lines, line, owner) : null
+    if (b && b.end > b.start) {
+      const cur = useV2.getState().sel
+      useV2.setState({ sel: { ...cur, ranges: [{ file: file.path, start: b.start, end: b.end }], label: `L${b.start}-${b.end} 블록` } })
+    }
   }
   const onNodeClick = (id: string) => {
     const n = byId.get(id)
