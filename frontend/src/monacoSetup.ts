@@ -13,4 +13,13 @@ self.MonacoEnvironment = {
   },
 }
 
+// Ctrl + 마우스 올리기 밑줄은 이 앱이 실제로 이동시킬 수 있는 곳에만 직접 긋는다 (CodeEditor의 linkAt).
+// Monaco 자체의 「정의로 이동」 · 문서 링크 밑줄은 눌러도 이동하지 않으므로 끈다.
+for (const d of [monaco.typescript.typescriptDefaults, monaco.typescript.javascriptDefaults]) {
+  d.setModeConfiguration({ ...d.modeConfiguration, definitions: false, references: false, documentHighlights: false })
+}
+for (const d of [monaco.html.htmlDefaults, monaco.html.handlebarDefaults, monaco.html.razorDefaults]) {
+  d.setModeConfiguration({ ...d.modeConfiguration, links: false })
+}
+
 loader.config({ monaco })

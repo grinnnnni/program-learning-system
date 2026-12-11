@@ -3,6 +3,8 @@
 // 세 관점의 분석도(업무 흐름 / 실행 흐름 / 구조적 관계)로 바로 전환할 수 있다. 요소를 누르면 코드 3분할 화면으로 이동한다.
 import { useNavigate } from 'react-router-dom'
 import MaxPanel from '../../common/MaxPanel.tsx'
+import NumIcon from '../../common/NumIcon.tsx'
+import Arrow from '../../common/Arrow.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
@@ -98,7 +100,7 @@ export default function OverviewPage() {
                     <div className="goto-grid">
                       {flow && (
                         <div className="panel">
-                          <div className="panel-head">① {f.name} 업무 단계 {flow.generated ? <span className="badge warn">자동 추정</span> : <span className="badge ok">작성됨</span>}</div>
+                          <div className="panel-head"><NumIcon n={1} />{f.name} 업무 단계 {flow.generated ? <span className="badge warn">자동 추정</span> : <span className="badge ok">작성됨</span>}</div>
                           <div className="steps-list">
                             {flow.nodes.filter((n) => n.type !== 'END').map((n, i) => (
                               <button key={n.id} className="step-row" onClick={() => { setView('business'); onPick({ ranges: n.ranges, nodeId: n.id, label: n.label }) }}>
@@ -116,8 +118,8 @@ export default function OverviewPage() {
                       <div className="small muted" style={{ fontWeight: 600, marginTop: 4 }}>이 업무를 다른 분석도로 보기</div>
                       {DIAGRAMS.map((d) => (
                         <button key={d.view} className="goto-card" onClick={() => setView(d.view)}>
-                          <span className="gc-k" style={{ color: d.color }}>{d.k}</span>
-                          <span className="gc-t">{d.title} →</span>
+                          <span className="badge gray gc-k"><NumIcon n={'①②③'.indexOf(d.k[0]) + 1} plain />{d.k.replace(/^[①②③]s*/, '')}</span>
+                          <span className="gc-t">{d.title} <Arrow /></span>
                           <span className="gc-d">{d.desc}</span>
                         </button>
                       ))}

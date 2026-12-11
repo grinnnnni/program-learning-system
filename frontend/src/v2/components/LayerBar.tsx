@@ -1,6 +1,8 @@
 // 업무 계층 바: View → (API Client) → Controller → Service → Mapper → Database
 // 단계를 누르면 그 계층의 코드로 이동한다 (업무 학습 → 문법 학습 탭으로 넘어가 그 단계의 함수를 보여준다).
 import { useMemo, type ReactNode } from 'react'
+import Arrow from '../../common/Arrow.tsx'
+import LayerIcon from './LayerIcon.tsx'
 import { LAYER_INFO, MAIN_LAYERS, type CodeRange, type Feature, type Layer, type Project } from '../types.ts'
 
 export interface LayerStep { layer: Layer; ranges: CodeRange[]; first?: string }
@@ -33,10 +35,10 @@ export default function LayerBar({ project: p, feature: f, current, hint, onPick
       <span className="small muted" style={{ marginRight: 4 }} title={hint}>업무 계층</span>
       {steps.map((l, i) => (
         <span key={l.layer} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          {i > 0 && <span className="sep">→</span>}
+          {i > 0 && <Arrow className="sep-arrow" />}
           <button className={`lp ${current === l.layer ? 'active' : ''}`} style={{ background: LAYER_INFO[l.layer].bg, color: LAYER_INFO[l.layer].color }}
             title={`${LAYER_INFO[l.layer].desc}${hint ? ` · ${hint}` : ''}`} onClick={() => onPick(l)}>
-            {LAYER_INFO[l.layer].icon} {LAYER_INFO[l.layer].title}
+            <LayerIcon layer={l.layer} /> {LAYER_INFO[l.layer].title}
           </button>
         </span>
       ))}

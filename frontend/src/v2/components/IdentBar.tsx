@@ -3,7 +3,7 @@
 // - Ctrl+클릭: 정의로 바로 이동
 import { useMemo, useState } from 'react'
 import type { Mark } from '../../common/CodeEditor.tsx'
-import { identAt, type IdentInfo } from '../identRefs.ts'
+import { identAt, importTargetFor, linkRangeAt, type IdentInfo } from '../identRefs.ts'
 import { useV2 } from '../store.ts'
 import type { Project, SourceFile } from '../types.ts'
 import { fileName } from '../views/shared.ts'
@@ -20,14 +20,16 @@ export function useIdent(project: Project | null, file: SourceFile | null) {
       return {
         ...r,
         kind: isDef ? 'def' as const : 'ref' as const,
-        hover: isDef ? `**${info.name}** 정의 — ${def!.kind}` : def ? `**${info.name}** — L${def.line}에서 정의 (${def.kind})` : info.ext ? `**${info.name}** — ${fileName(info.ext.file)}:${info.ext.line}에서 정의` : undefined,
+        hover: isDef ? `**${info.name}** 정의 — ${def!.kind}` : def ? `**${info.name}** — {go}에서 정의 (${def.kind})` : info.ext ? `**${info.name}** — {go}에서 정의` : undefined,
+        goLabel: isDef ? undefined : def ? `L${def.line}` : info.ext ? `${fileName(info.ext.file)}:${info.ext.line}` : undefined,
       }
     })
   }, [info])
 
   const goDef = (i: IdentInfo | null = info) => {
     if (!i) return false
-    if (i.def) { useV2.setState({ reveal: { line: i.def.line, key: Date.now() } }); return true }
+    // 같은 파일 안의 정의도 이동 이력(◀ ▶)에 남긴다
+    if (i.def && file) { useV2.getState().open(file.path, i.def.line); useV2.getState().pickLine(file.path, i.def.line); return true }
     if (i.ext) { useV2.getState().open(i.ext.file, i.ext.line); useV2.getState().pickLine(i.ext.file, i.ext.line); return true }
     return false
   }
@@ -37,10 +39,22 @@ export function useIdent(project: Project | null, file: SourceFile | null) {
     if (!file) return false
     const i = column > 0 ? identAt(file, line, column, project) : null
     setCur(i ? { file: file.path, info: i } : null)
+    // Ctrl+클릭: 누른 줄을 「돌아올 위치」로 기록한 뒤 이동한다 (◀ 로 여기로 돌아온다)
+    // (화면이 이미 이 줄 · 블록을 골라 두었으면 그대로 둔다)
+    const now = useV2.getState().sel.line
+    if (ctrl && !(now && now.file === file.path && now.line === line)) useV2.getState().pickLine(file.path, line)
+    // 경로 문자열('./FileTree.tsx')을 Ctrl+클릭: 그 파일을 연다
+    if (ctrl && !i) {
+      const t = importTargetFor(project, file, line, null)
+      if (t) { useV2.getState().open(t.file, t.line); useV2.getState().pickLine(t.file, t.line); return true }
+    }
     return ctrl && goDef(i)
   }
 
-  return { info, marks, onClick, goDef: () => goDef(), clear: () => setCur(null) }
+  /** Ctrl+마우스 올리기: 이동할 수 있는 곳(import 경로 · 정의가 다른 곳에 있는 이름)의 범위 → 밑줄 */
+  const linkAt = (line: number, col: number) => (file ? linkRangeAt(project, file, line, col) : null)
+
+  return { info, marks, onClick, goDef: () => goDef(), clear: () => setCur(null), linkAt }
 }
 
 export default function IdentBar({ info, onGo, onClose }: { info: IdentInfo; onGo: () => void; onClose: () => void }) {

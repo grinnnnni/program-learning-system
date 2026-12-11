@@ -24,7 +24,7 @@ interface State {
   openFile: string | null
   sel: Selection
   reveal: { line: number; key: number } | null
-  history: Loc[]
+  history: HistLoc[]
   histIdx: number
   scenarioId: string | null
   step: number | null
@@ -43,11 +43,25 @@ interface State {
   clearSel: () => void
   setStep: (scenarioId: string | null, step: number | null) => void
   back: () => void
+  histGo: (dir: -1 | 1) => void
   toggleExplorer: () => void
   forward: () => void
 }
 
 let revealKey = 0
+
+/** 이동 이력 한 칸: 위치 + 그때의 선택(블록 강조 등). 선택은 그 칸을 떠날 때 저장한다 */
+export interface HistLoc extends Loc { sel?: Selection }
+
+/** 지금 선택이 이 파일 것이면 그대로 저장 (다른 파일 선택이면 저장하지 않음) */
+const selFor = (sel: Selection, file: string): Selection | undefined =>
+  sel.line?.file === file || (!sel.line && sel.ranges.some((r) => r.file === file)) ? sel : undefined
+
+/** 한 줄을 고른 선택 상태 */
+function lineSel(p: Project | null, file: string, line: number): Selection {
+  const sym = p ? innermostSymbol(p, file, line) : undefined
+  return { ranges: [{ file, start: line, end: line }], line: { file, line }, nodeId: null, symbolId: sym?.id ?? null, conceptId: null, label: null }
+}
 
 export const useV2 = create<State>((set, get) => ({
   toggleExplorer: () => {
@@ -74,36 +88,39 @@ export const useV2 = create<State>((set, get) => ({
   setFeature: (id) => set({ featureId: id, sel: EMPTY, scenarioId: null, step: null }),
   setView: (v) => set({ view: v }),
 
+  // 이동 이력(◀ ▶): 파일 열기 · 정의로 이동 · 시각화에서 고르기처럼 「이동」할 때만 쌓는다.
+  // 줄을 누르면 지금 위치(현재 이력 칸)의 줄만 바꾼다 → ◀ 를 누르면 이동하기 직전에 보던 줄로 돌아간다.
   open: (file, line = 1) => {
-    const { history, histIdx, openFile } = get()
-    const cur = history[histIdx]
-    const nextHist = cur && cur.file === file && cur.line === line ? history : [...history.slice(0, histIdx + 1), { file, line }]
-    set({
-      openFile: file,
-      reveal: { line, key: ++revealKey },
-      history: nextHist.slice(-50),
-      histIdx: Math.min(nextHist.length, 50) - 1,
-    })
-    void openFile
+    const { history, histIdx, openFile, sel } = get()
+    const h = history.slice(0, histIdx + 1)
+    if (openFile) {
+      const last = h[h.length - 1]
+      const here: HistLoc = { file: openFile, line: sel.line?.file === openFile ? sel.line.line : last?.file === openFile ? last.line : 1, sel: selFor(sel, openFile) }
+      if (last && last.file === openFile) h[h.length - 1] = here
+      else h.push(here)
+    }
+    const last = h[h.length - 1]
+    if (!last || last.file !== file || last.line !== line) h.push({ file, line })
+    const nh = h.slice(-50)
+    set({ openFile: file, reveal: { line, key: ++revealKey }, history: nh, histIdx: nh.length - 1 })
   },
 
   pick: (t) => {
     const focus = t.focus ?? t.ranges.find((r) => r.file === get().openFile) ?? t.ranges[0]
+    // 지금 위치를 이력에 남긴 뒤 선택을 바꾼다
+    if (focus && focus.file) get().open(focus.file, focus.start)
     set({
       sel: { ranges: t.ranges, line: null, nodeId: t.nodeId ?? null, symbolId: t.symbolId ?? null, conceptId: t.conceptId ?? null, label: t.label ?? null },
     })
-    if (focus && focus.file) get().open(focus.file, focus.start)
   },
 
   pickLine: (file, line) => {
-    const p = get().project
-    const sym = p ? innermostSymbol(p, file, line) : undefined
-    set({
-      sel: { ranges: [{ file, start: line, end: line }], line: { file, line }, nodeId: null, symbolId: sym?.id ?? null, conceptId: null, label: null },
-    })
+    set({ sel: lineSel(get().project, file, line) })
     const { history, histIdx } = get()
     const cur = history[histIdx]
-    if (!cur || cur.file !== file || Math.abs(cur.line - line) > 0) {
+    if (cur && cur.file === file) {
+      if (cur.line !== line) { const nh = history.slice(); nh[histIdx] = { file, line }; set({ history: nh }) }
+    } else {
       const nh = [...history.slice(0, histIdx + 1), { file, line }].slice(-50)
       set({ history: nh, histIdx: nh.length - 1 })
     }
@@ -112,17 +129,18 @@ export const useV2 = create<State>((set, get) => ({
   clearSel: () => set({ sel: EMPTY }),
   setStep: (scenarioId, step) => set({ scenarioId, step }),
 
-  back: () => {
-    const { history, histIdx } = get()
-    if (histIdx <= 0) return
-    const loc = history[histIdx - 1]
-    set({ histIdx: histIdx - 1, openFile: loc.file, reveal: { line: loc.line, key: ++revealKey } })
-  },
-  forward: () => {
-    const { history, histIdx } = get()
-    if (histIdx >= history.length - 1) return
-    const loc = history[histIdx + 1]
-    set({ histIdx: histIdx + 1, openFile: loc.file, reveal: { line: loc.line, key: ++revealKey } })
+  back: () => get().histGo(-1),
+  forward: () => get().histGo(1),
+  // 떠나는 칸에 지금 선택을 저장하고, 가는 칸의 선택(블록 강조 포함)을 되살린다
+  histGo: (dir) => {
+    const { history, histIdx, project, sel, openFile } = get()
+    const to = histIdx + dir
+    if (to < 0 || to >= history.length) return
+    const nh = history.slice()
+    const cur = nh[histIdx]
+    if (cur && openFile === cur.file) nh[histIdx] = { ...cur, sel: selFor(sel, cur.file) ?? cur.sel }
+    const loc = nh[to]
+    set({ history: nh, histIdx: to, openFile: loc.file, reveal: { line: loc.line, key: ++revealKey }, sel: loc.sel ?? lineSel(project, loc.file, loc.line) })
   },
 }))
 

@@ -1,4 +1,5 @@
 import type { ViewId } from '../concepts.ts'
+import NumIcon from '../../common/NumIcon.tsx'
 import { VIEW_GROUPS, groupOf } from '../store.ts'
 import ArchView from './ArchView.tsx'
 import BusinessView from './BusinessView.tsx'
@@ -25,9 +26,9 @@ export function PerspectiveBar({ view, onChange, compact }: { view: ViewId; onCh
   return (
     <>
       <div className={`persp-bar ${compact ? 'compact' : ''}`} role="tablist" aria-label="세 관점 전환">
-        {VIEW_GROUPS.map((grp) => (
+        {VIEW_GROUPS.map((grp, gi) => (
           <div key={grp.id} className={`persp ${grp.id}`} title={`${grp.title} — ${grp.question}`}>
-            <span className="ptitle">{grp.short}</span>
+            <span className="ptitle"><NumIcon n={gi + 1} />{grp.short.replace(/^[①②③④⑤]s*/, '')}</span>
             <span className="pbtns">
               {grp.views.map((v) => (
                 <button key={v.id} role="tab" aria-selected={view === v.id} className={`pbtn ${view === v.id ? 'active' : ''}`} onClick={() => onChange(v.id)} title={v.full}>
@@ -39,7 +40,7 @@ export function PerspectiveBar({ view, onChange, compact }: { view: ViewId; onCh
         ))}
       </div>
       <div className="persp-q">
-        <span className={`badge ${g.id === 'p1' ? 'warn' : g.id === 'p2' ? 'ok' : 'gray'}`}>{g.title}</span>
+        <span className="badge gray"><NumIcon n={VIEW_GROUPS.indexOf(g) + 1} plain />{g.title.replace(/^[①②③④⑤]s*/, '')}</span>
         <b>{g.question}</b>
         {!compact && <span>· 세 관점은 서로 다른 그림으로 표현하고, 선택한 코드와 요소만 관점 사이에서 이어집니다.</span>}
       </div>

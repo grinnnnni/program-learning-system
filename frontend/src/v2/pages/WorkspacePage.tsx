@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
+import Arrow from '../../common/Arrow.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
@@ -17,6 +18,9 @@ import { useV2 } from '../store.ts'
 import { LAYER_INFO } from '../types.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
 import { PROJECT_ONLY, useProjectFeature } from './useProject.ts'
+import { braceBlocks, selectBlock } from '../codeBlocks.ts'
+import { fileFunctions } from '../fnIndex.ts'
+import { isTopSymbol } from '../syntaxFlow.ts'
 
 export default function WorkspacePage() {
   const { project: p, feature: f } = useProjectFeature()
@@ -45,6 +49,13 @@ export default function WorkspacePage() {
 
   const file = p?.files.find((x) => x.path === openFile) ?? null
   const ident = useIdent(p, file)
+  // 줄을 누르면 그 줄을 감싸는 { } 블록을 한 묶음으로 고른다 (문법 학습과 같은 규칙)
+  const blocks = useMemo(() => (file ? braceBlocks(file.content) : []), [file])
+  const fnRanges = useMemo(() => {
+    if (!p || !file) return []
+    const ff = fileFunctions(p, file)
+    return [...ff.visible, ...ff.locals].map((s) => ({ start: s.start, end: s.end, top: isTopSymbol(s) }))
+  }, [p, file])
   const chainFiles = useMemo(() => new Set(f && p ? f.chain.map((id) => p.symbols.find((s) => s.id === id)?.file).filter(Boolean) as string[] : []), [p, f])
 
   const execStep = useMemo(() => {
@@ -63,6 +74,8 @@ export default function WorkspacePage() {
 
   const onLineClick = (line: number, opts: { ctrl: boolean; column: number }) => {
     if (!file) return
+    // Ctrl+클릭은 이동하기 전에 누른 줄(블록)을 먼저 골라 둔다 → ◀ 로 돌아오면 그 블록 강조가 되살아난다
+    if (opts.ctrl) selectAt(line)
     if (ident.onClick(line, opts.column, opts.ctrl)) return
     if (opts.ctrl) {
       const target = lineLinks(p, file.path, line).callees[0]?.target
@@ -71,7 +84,17 @@ export default function WorkspacePage() {
     // 다른 업무 기능에 속한 코드면 그 기능으로 바꿔서 업무 흐름도 · Call Flow 등에서 강조되게 한다
     const g = featureAt(p, file.path, line, f)
     if (g && g.id !== f?.id) st.setFeature(g.id)
+    selectAt(line)
+  }
+  /** 줄 선택 + 블록 강조 */
+  const selectAt = (line: number) => {
+    if (!file) return
     st.pickLine(file.path, line)
+    const b = selectBlock(blocks, file.lines, line, fnRanges)
+    if (b) {
+      const cur = useV2.getState().sel
+      useV2.setState({ sel: { ...cur, ranges: [{ file: file.path, start: b.start, end: b.end }], label: `L${b.start}-${b.end} 블록` } })
+    }
   }
   const openFromTree = (path: string) => {
     const g = featureAt(p, path, null, f)
@@ -86,7 +109,7 @@ export default function WorkspacePage() {
   return (
     <div className="app">
       <Topbar tab="biz" right={<>
-        <Link className="btn small" to="/v2/overview" title="업무 구조 화면으로">← 업무 구조</Link>
+        <Link className="btn small back-link" to="/v2/overview" title="업무 구조 화면으로"><Arrow dir="left" />업무구조</Link>
         {mobile && <MobileExplorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
       </>}>
         <b title={f?.http ? `${f.http.method} ${f.http.path}` : undefined}>{f?.name ?? '코드 탐색'}</b>
@@ -111,8 +134,10 @@ export default function WorkspacePage() {
 
           <MaxPanel title="코드" className="panel col">
             <div className="navbar">
-              <button className="btn small ghost" disabled={histIdx <= 0} onClick={st.back} title="뒤로 (이동 이력)">◀</button>
-              <button className="btn small ghost" disabled={histIdx >= history.length - 1} onClick={st.forward} title="앞으로">▶</button>
+              <button className="btn small ghost hist-btn" disabled={histIdx <= 0} onClick={st.back} aria-label="이전 위치로"
+                title={histIdx > 0 ? `뒤로: ${fileName(history[histIdx - 1].file)}:${history[histIdx - 1].line}` : '뒤로 (이동 이력 없음)'}>◀</button>
+              <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={st.forward} aria-label="다음 위치로"
+                title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'}>▶</button>
               <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
               {file && <span className="badge" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }}>{LAYER_INFO[file.layer].title}</span>}
               {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
@@ -120,7 +145,7 @@ export default function WorkspacePage() {
             {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
             <div className="grow">
               {file ? (
-                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} />
+                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} />
               ) : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
             </div>
             <div className="small muted ws-code-hint" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · 이름 클릭: 정의·사용 위치 · <b>Ctrl+클릭</b>: 정의(호출 대상)로 이동 · ◀ ▶: 이동 이력</div>

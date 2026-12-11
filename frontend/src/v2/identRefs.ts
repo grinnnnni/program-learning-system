@@ -280,6 +280,11 @@ export function identAt(file: SourceFile, line: number, col: number, project?: P
       .filter((x) => { const p = prevNonWs(S, x); if (field && /\bthis\s*\.$/.test(S.slice(Math.max(0, p - 6), p + 1))) return x >= d.scope[0] && x <= d.scope[1]; return !(S[p] === '.' && S[p - 1] !== '.') && (x === d.o || !isKey(ix, x, name)) && resolve(ix, x, name)?.o === d.o })
       .map((x) => locOf(ix, x, name.length))
     const loc = locOf(ix, d.o, name.length)
+    // import로 가져온 이름: 정의는 import 줄이 아니라 가져온 파일 쪽
+    if (d.kind === 'import로 가져온 이름') {
+      const t = importTargetFor(project, file, loc.line, name)
+      if (t) return { name, def: null, ext: { ...t, kind: 'import한 파일의 정의' }, refs }
+    }
     return { name, def: { ...loc, kind: d.kind, code: lineCode(file, loc.line) }, ext: null, refs }
   }
 
@@ -333,5 +338,159 @@ function projectDef(project: Project | null | undefined, file: SourceFile, name:
     const m = re.exec(ix.S)
     if (m) { const l = lineOf(ix, m.index + m[0].length - 1) + 1; return { file: f.path, line: l, kind: '다른 파일의 선언', code: lineCode(f, l) } }
   }
+  return null
+}
+
+// ---------------------------------------------------------------------------
+// import 문 → 실제 파일로 이동 (Ctrl+클릭 · 「열기 →」)
+// JS/TS: import X from './a' · import { Y } from '../b' · export … from · require('./c') · import('./d')
+// Java : import com.x.y.Z;  (import static …Z.method;)
+
+const JS_EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.d.ts', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']
+
+function joinPath(dir: string, rel: string): string {
+  const out = dir ? dir.split('/') : []
+  for (const seg of rel.split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') out.pop()
+    else out.push(seg)
+  }
+  return out.join('/')
+}
+
+/** 모듈 이름(spec)을 프로젝트 파일 경로로. 외부 패키지(react 등)면 null */
+function resolveModule(project: Project, from: SourceFile, spec: string): SourceFile | null {
+  const paths = new Map(project.files.map((f) => [f.path, f]))
+  const dir = from.path.includes('/') ? from.path.slice(0, from.path.lastIndexOf('/')) : ''
+  const tryBase = (base: string) => {
+    for (const ext of JS_EXTS) { const f = paths.get(base + ext); if (f) return f }
+    // ./a.js 로 쓰고 실제 파일은 a.ts 인 경우 (TS의 ESM 관례)
+    const m = /\.(m?js|cjs|jsx)$/.exec(base)
+    if (m) for (const ext of ['.ts', '.tsx', '.mts', '.cts']) { const f = paths.get(base.slice(0, -m[0].length) + ext); if (f) return f }
+    return null
+  }
+  if (spec.startsWith('.')) return tryBase(joinPath(dir, spec))
+  // 별칭 @/… · ~/… → src/… (가장 가까운 src 폴더 기준)
+  const alias = /^[@~]\/(.*)$/.exec(spec)
+  if (alias) {
+    const parts = dir.split('/')
+    for (let k = parts.length; k >= 0; k--) {
+      const root = parts.slice(0, k)
+      const srcIdx = root.lastIndexOf('src')
+      if (srcIdx >= 0) { const f = tryBase(joinPath(root.slice(0, srcIdx + 1).join('/'), alias[1])); if (f) return f }
+    }
+    for (const f of project.files) { const hit = tryBase(joinPath(f.path.split('/src/')[0] + '/src', alias[1])); if (hit) return hit }
+  }
+  return null
+}
+
+/** 대상 파일에서 이름의 정의 줄 (default면 export default 줄). 못 찾으면 1 */
+function lineInTarget(project: Project, target: SourceFile, name: string | null, isDefault: boolean): number {
+  if (name) {
+    const sym = project.symbols.find((s) => s.file === target.path && s.name === name && s.kind !== 'file')
+    if (sym) return sym.start
+    const re = new RegExp(`(?:^|[^\\w$.])(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:const|let|var|function\\*?|class|interface|type|enum)\\s+${name.replace(/\$/g, '\\$')}(?![\\w$])`)
+    const k = target.lines.findIndex((l) => re.test(l))
+    if (k >= 0) return k + 1
+  }
+  if (isDefault || name) {
+    const k = target.lines.findIndex((l) => /^\s*export\s+default\b/.test(l))
+    if (k >= 0) return k + 1
+  }
+  return 1
+}
+
+/**
+ * line 줄이 import 문(또는 require · import())이면 가져오는 파일과 그 안의 줄.
+ * name: 누른 이름 (import { A } 의 A 등). null이면 경로 문자열을 누른 경우 → 파일 첫 줄 · default
+ */
+export function importTargetFor(project: Project | null | undefined, file: SourceFile, line: number, name: string | null): { file: string; line: number; code: string } | null {
+  if (!project) return null
+  const done = (t: SourceFile, l: number) => ({ file: t.path, line: l, code: lineCode(t, l) })
+
+  if (file.language === 'java') {
+    const m = /^\s*import\s+(static\s+)?([\w.]+?)(\.\*)?\s*;/.exec(file.lines[line - 1] ?? '')
+    if (!m) return null
+    const segs = m[2].split('.')
+    // static import면 마지막 조각은 멤버 이름 → 클래스는 그 앞
+    const cls = m[1] ? segs.slice(0, -1) : segs
+    const suffix = '/' + cls.join('/') + '.java'
+    const t = project.files.find((f) => ('/' + f.path).endsWith(suffix))
+    if (!t) return null
+    const member = m[1] ? segs[segs.length - 1] : null
+    return done(t, lineInTarget(project, t, member && name === member ? member : cls[cls.length - 1], false))
+  }
+
+  // JS/TS: 누른 줄이 들어 있는 import/export 문 전체 (여러 줄)
+  let s = line
+  while (s > 1 && line - s < 40 && !/^\s*(import|export)\b/.test(file.lines[s - 1] ?? '')) s--
+  let text = ''
+  let spec: string | null = null
+  const SPEC = /(?:\bfrom\s*|^\s*import\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(['"`])([^'"`]+)\1/
+  if (/^\s*(import|export)\b/.test(file.lines[s - 1] ?? '')) {
+    for (let e = s; e <= Math.min(file.lines.length, s + 40); e++) {
+      text += file.lines[e - 1] + '\n'
+      const m = SPEC.exec(text)
+      if (m) { spec = m[2]; break }
+      if (e > s && /^\s*(import|export|const|let|var|function|class)\b/.test(file.lines[e - 1] ?? '')) break
+    }
+    // 찾은 문장이 누른 줄까지 닿지 않으면 다른 문장
+    if (spec && s + text.split('\n').length - 2 < line) spec = null
+  }
+  if (!spec) {
+    // require('./x') · import('./x') 가 누른 줄에 있는 경우
+    const m = /\b(?:require|import)\s*\(\s*(['"`])([^'"`]+)\1/.exec(file.lines[line - 1] ?? '')
+    if (!m) return null
+    spec = m[2]
+    text = file.lines[line - 1] ?? ''
+  }
+  const t = resolveModule(project, file, spec)
+  if (!t) return null
+  // import Foo, { a } from … 의 Foo = default
+  const defName = /^\s*import\s+(?:type\s+)?([\w$]+)\s*(?:,|\bfrom\b)/.exec(text)?.[1] ?? null
+  const isDefault = !name || name === defName
+  // import { a as b } 에서 b를 눌렀으면 원래 이름 a로 찾는다
+  const orig = name ? new RegExp(`([\\w$]+)\\s+as\\s+${name.replace(/\$/g, '\\$')}(?![\\w$])`).exec(text)?.[1] ?? name : null
+  return done(t, isDefault && !orig ? 1 : lineInTarget(project, t, isDefault && name === defName ? null : orig, isDefault))
+}
+
+/**
+ * Ctrl+마우스 올리기 밑줄용: (line, col)이 import 경로(이동할 수 있는 파일명) 위면 그 글자 범위(1부터, end는 포함 안 함).
+ * JS/TS: 따옴표 안의 './FileTree.tsx' · Java: import com.x.y.Z; 의 com.x.y.Z
+ */
+export function importLinkAt(project: Project | null | undefined, file: SourceFile, line: number, col: number): { start: number; end: number } | null {
+  if (!project) return null
+  const text = file.lines[line - 1] ?? ''
+  let hit: { start: number; end: number } | null = null
+  if (file.language === 'java') {
+    const m = /^(\s*import\s+(?:static\s+)?)([\w.]+)/.exec(text)
+    if (m) hit = { start: m[1].length + 1, end: m[1].length + m[2].length + 1 }
+  } else {
+    const re = /(['"`])([^'"`\n]+)\1/g
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      // 따옴표 안의 경로 글자만 (따옴표는 이동 대상이 아니다)
+      const s = m.index + 2
+      const e = s + m[2].length
+      if (col >= s - 1 && col <= e) { hit = { start: s, end: e }; break }
+    }
+  }
+  if (!hit || col < hit.start - 1 || col > hit.end) return null
+  return importTargetFor(project, file, line, null) ? hit : null
+}
+
+/**
+ * Ctrl+마우스 올리기 밑줄: 이동할 수 있는 곳의 글자 범위만.
+ * ① import 경로(파일명) ② 다른 위치(같은 파일의 다른 줄 · 다른 파일)에 정의가 있는 이름.
+ * 정의 자리 자체 · 정의를 못 찾은 이름(외부 라이브러리 등)은 밑줄 없음.
+ */
+export function linkRangeAt(project: Project | null | undefined, file: SourceFile, line: number, col: number): { start: number; end: number } | null {
+  const path = importLinkAt(project, file, line, col)
+  if (path) return path
+  const info = identAt(file, line, col, project)
+  if (!info) return null
+  const here = info.refs.find((r) => r.line === line && col >= r.col && col <= r.col + r.len)
+  if (!here) return null
+  const isDefItself = !!info.def && info.def.line === here.line && info.def.col === here.col
+  if (info.ext || (info.def && !isDefItself)) return { start: here.col, end: here.col + here.len }
   return null
 }

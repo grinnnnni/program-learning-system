@@ -699,3 +699,195 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
   .goto-grid { display: grid; grid-template-columns: 1fr 1fr; }
   .goto-grid > .panel, .goto-grid > .small { grid-column: 1 / -1; }
 }
+
+/* 문법 학습: 탐색기(또는 접힌 막대)와 오른쪽 패널들의 위 · 왼쪽 · 아래 여백을 맞춘다 (업무 학습 코드 탐색 화면과 같은 10px) */
+.syn-row { padding: 10px; gap: 8px; }
+.syn-row > .split.v1-body > .split-pane > .v1-main { padding: 0; }
+.syn-row > .split.v1-body > .gutter { flex-basis: 8px; margin: 0; }
+.syn-row > .split.v1-body > .gutter::after { left: 3px; }
+@media (max-width: 900px) {
+  .syn-row { padding: 8px; }
+}
+
+/* 이동 이력 ◀ ▶ : 화면이 좁거나 터치 기기면 크고 또렷하게 */
+.hist-btn { font-size: 12px; }
+@media (max-width: 900px), (pointer: coarse) {
+  .navbar { padding: 6px 8px; gap: 6px; }
+  .navbar .hist-btn {
+    min-width: 40px; height: 34px; padding: 0 10px; font-size: 15px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--border-strong); background: #fff; color: var(--accent); border-radius: 8px;
+  }
+  .navbar .hist-btn:disabled { color: var(--subtle); background: #f3f4f6; border-color: var(--border); opacity: 1; }
+  .navbar .hist-btn:not(:disabled):active { background: var(--accent-bg); }
+}
+
+/* Ctrl + 마우스 올리기: 이동할 수 있는 파일명 (import 경로) */
+/* Monaco가 문자열을 여러 조각(span)으로 나눠 그려도 끊기지 않게, 글자 장식 대신 배경 선으로 한 줄 밑줄을 긋는다 */
+.monaco-editor .ctrl-link {
+  color: var(--accent) !important; cursor: pointer !important; text-decoration: none !important;
+  background-image: linear-gradient(currentColor, currentColor); background-repeat: no-repeat;
+  background-size: 100% 1px; background-position: 0 calc(100% - 2px);
+}
+
+/* ---------- 관점 전환 바: 버튼 → 탭 모양 (선택한 탭은 관점 색 밑줄) ---------- */
+.persp-bar { align-items: flex-end; gap: 0; padding: 0 12px; row-gap: 0; }
+.persp-bar .persp {
+  --pc: var(--accent);
+  position: relative; align-items: flex-end; gap: 0;
+  padding: 0 10px; border: none; border-radius: 0; background: none;
+}
+.persp-bar .persp.p1 { --pc: #b45309; }
+.persp-bar .persp.p2 { --pc: #15803d; }
+.persp-bar .persp.p3 { --pc: #7c3aed; }
+.persp-bar .persp:first-child { padding-left: 0; }
+/* 관점 묶음 사이: 구분 막대 없이 간격으로 나눈다 */
+.persp-bar .persp + .persp { margin-left: 22px; }
+.persp-bar .persp .ptitle { align-self: center; margin-right: 6px; font-size: 11px; }
+.persp-bar .persp .pbtns { gap: 0; align-items: flex-end; }
+.persp-bar .persp .pbtn {
+  padding: 9px 10px 7px; margin-bottom: -1px;
+  border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; box-shadow: none; color: var(--muted); font-weight: 500;
+}
+.persp-bar .persp .pbtn:hover { background: none; color: var(--text); border-bottom-color: var(--border-strong); }
+.persp-bar .persp .pbtn.active { background: none; box-shadow: none; color: var(--pc); font-weight: 700; border-bottom-color: var(--pc); }
+.persp-bar .persp .pbtn:focus-visible { outline: 2px solid var(--pc); outline-offset: -2px; border-radius: 4px 4px 0 0; }
+.persp-bar.compact { padding: 0 8px; }
+.persp-bar.compact .persp { padding: 0 6px; }
+.persp-bar.compact .persp + .persp { margin-left: 12px; }
+.persp-bar.compact .persp:first-child { padding-left: 0; }
+.persp-bar.compact .persp .pbtn { padding: 7px 7px 5px; font-size: 12px; }
+@media (max-width: 900px) {
+  .persp-bar { padding: 0 8px; }
+  .persp-bar .persp .pbtn { padding: 9px 8px 7px; }
+}
+
+/* 관점 묶음 = 둥근 네모 3칸, 칸 안은 탭 (선택한 탭은 칸 아래쪽에 관점 색 밑줄) */
+.persp-bar { align-items: center; gap: 8px; row-gap: 6px; padding: 6px 12px; }
+.persp-bar .persp,
+.persp-bar .persp:first-child {
+  padding: 0 4px 0 10px; margin-left: 0;
+  border: 1px solid var(--border); border-radius: 10px; background: #fafbfc; overflow: hidden;
+}
+.persp-bar .persp + .persp { margin-left: 0; }
+.persp-bar .persp .pbtn { margin-bottom: 0; padding: 6px 9px 4px; }
+.persp-bar .persp .pbtn.active { background: #fff; }
+.persp-bar.compact { gap: 6px; padding: 5px 8px; }
+.persp-bar.compact .persp,
+.persp-bar.compact .persp:first-child { padding: 0 2px 0 8px; }
+.persp-bar.compact .persp + .persp { margin-left: 0; }
+.persp-bar.compact .persp .pbtn { padding: 5px 6px 3px; }
+@media (max-width: 900px) {
+  .persp-bar { padding: 6px 8px; padding-right: 40px; }
+  .persp-bar .persp .pbtn { padding: 6px 7px 4px; }
+}
+
+/* 둥근 칸을 탭처럼: 위쪽만 둥글게, 아래는 바로 밑 상자(관점 설명 줄)에 맞닿게 */
+.persp-bar { align-items: flex-end; padding-bottom: 0; }
+.persp-bar .persp,
+.persp-bar .persp:first-child { border-bottom: none; border-radius: 10px 10px 0 0; align-self: flex-end; }
+.persp-bar.compact { padding-bottom: 0; }
+@media (max-width: 900px) {
+  .persp-bar { padding-bottom: 0; }
+}
+
+/* 패널 제목의 순번 아이콘 */
+.num-ico {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.panel-head .num-ico { margin-right: -2px; }
+/* 업무 계층 바: 짧고 끝이 둥근 화살표 */
+.ws-layers .sep-arrow { color: var(--subtle); flex-shrink: 0; margin: 0 1px; }
+/* 순번 아이콘이 있는 패널 제목: 글자도 아이콘과 같은 파란색 (옆의 설명 · 배지는 각자 색 유지) */
+.panel-head:has(> .num-ico) { color: var(--accent); }
+.panel-head:has(> .num-ico) .hint { color: var(--muted); }
+/* 뭉뚝한 화살표 아이콘: 글자 줄에 맞춰 세로 가운데 */
+.arrow-ico { display: inline-block; vertical-align: -1px; flex-shrink: 0; }
+.chip .arrow-ico { color: var(--subtle); margin-right: 1px; }
+.rel-list h5 .arrow-ico { vertical-align: -1px; }
+/* 관점 탭 묶음 이름: 숫자 아이콘은 그 관점 색 (업무 주황 · 실행 초록 · 구조 보라) */
+.persp .ptitle { display: inline-flex; align-items: center; gap: 4px; }
+.persp .ptitle .num-ico { width: 16px; height: 16px; font-size: 10px; color: #fff; }
+.persp.p1 .ptitle .num-ico { background: #b45309; }
+.persp.p2 .ptitle .num-ico { background: #15803d; }
+.persp.p3 .ptitle .num-ico { background: #7c3aed; }
+/* 회색 톤 숫자 아이콘: 관점 설명 줄 이름표 · 「다른 관점에서 보기」 버튼 (원래 회색 색감 유지) */
+.num-ico.plain { width: 15px; height: 15px; font-size: 10px; background: var(--muted); color: #fff; }
+.badge .num-ico.plain { margin-right: 1px; }
+/* 펼치기 꺾쇠: 열면 아래로 회전 */
+.chev-ico { display: inline-block; vertical-align: -1px; flex-shrink: 0; color: var(--muted); transition: transform .15s ease; }
+.chev-ico.open { transform: rotate(90deg); }
+.concept-card.active .chev-ico, .concept-card.open .chev-ico { color: #7e22ce; }
+@media (prefers-reduced-motion: reduce) { .chev-ico { transition: none; } }
+/* 문법 설명 목록: 선택한 코드에 쓰인 문법의 꺾쇠는 강조색 */
+.sc-item.hit .chev-ico { color: #b45309; }
+/* 패널 제목 옆 「모의 실행」 표시는 회색 (상태 표시 · 경고용 모의 실행 표시는 그대로) */
+.panel-head .simulated { background: #eef0f3; color: var(--muted); }
+
+/* 업무 구조 「다른 분석도로 보기」 카드: 관점 이름표는 회색 배경으로 감싸 카드 오른쪽 위에 */
+.goto-card { position: relative; }
+.goto-card .gc-k {
+  position: absolute; top: 10px; right: 10px;
+  padding: 2px 8px; border-radius: 999px; background: #eef0f3; font-size: 11px; line-height: 1.5;
+}
+.goto-card .gc-t { padding-right: 96px; display: inline-flex; align-items: center; gap: 6px; }
+.goto-card .gc-t .arrow-ico { color: var(--subtle); }
+/* 「← 업무 구조」 버튼: 뭉뚝한 화살표 */
+.back-link { display: inline-flex; align-items: center; gap: 5px; }
+.back-link .arrow-ico { color: var(--muted); }
+
+/* ---------- 연한 남색 통일: 관점 탭 3칸 · 카드 오른쪽 위 이름표 (글씨는 검정, 아이콘 · 밑줄은 남색) ---------- */
+:root { --navy-bg: #e8edf8; --navy-border: #c9d3ea; --navy: #2f3e6b; --ink: #1f2430; }
+.persp-bar .persp,
+.persp-bar .persp:first-child { background: var(--navy-bg); border-color: var(--navy-border); }
+.persp-bar .persp,
+.persp-bar .persp.p1, .persp-bar .persp.p2, .persp-bar .persp.p3 { --pc: var(--navy); }
+.persp .ptitle,
+.persp.p1 .ptitle, .persp.p2 .ptitle, .persp.p3 .ptitle { color: var(--ink); }
+.persp .ptitle .num-ico,
+.persp.p1 .ptitle .num-ico, .persp.p2 .ptitle .num-ico, .persp.p3 .ptitle .num-ico { background: var(--navy); }
+.persp-bar .persp .pbtn { color: var(--ink); }
+.persp-bar .persp .pbtn:hover { color: var(--ink); border-bottom-color: var(--navy-border); }
+.persp-bar .persp .pbtn.active { color: var(--ink); background: #fff; border-bottom-color: var(--navy); }
+.goto-card .gc-k { background: var(--navy-bg); color: var(--ink); border: 1px solid var(--navy-border); }
+/* 계층 구조도의 세로 화살표 (뭉뚝한 아이콘) */
+.layer-link .arrow { display: inline-flex; padding: 2px 0; color: var(--subtle); }
+.layer-link .arrow .arrow-ico { width: 14px; height: 12px; }
+/* 「← 업무구조」 버튼: 연한 남색 배경 (관점 탭 · 카드 이름표와 같은 색) */
+.btn.back-link { background: var(--navy-bg); border-color: var(--navy-border); color: var(--ink); }
+.btn.back-link:hover { background: #dde4f3; border-color: var(--navy); }
+.btn.back-link .arrow-ico { color: var(--navy); }
+/* 관점 탭 3칸: 배경 · 숫자 아이콘만 관점별 색 (업무 노랑 · 실행 초록 · 구조 파랑). 글씨 · 밑줄은 그대로 */
+.persp-bar .persp.p1 { background: #fef6d8; border-color: #f1dc8f; }
+.persp-bar .persp.p2 { background: #e4f5e9; border-color: #b9e2c5; }
+.persp-bar .persp.p3 { background: #e5eefc; border-color: #bed2f3; }
+.persp.p1 .ptitle .num-ico { background: #ca8a04; }
+.persp.p2 .ptitle .num-ico { background: #16a34a; }
+.persp.p3 .ptitle .num-ico { background: #2563eb; }
+/* 선택된 관점 탭 밑줄: 관점 색 (업무 노랑 · 실행 초록 · 구조 파랑) */
+.persp-bar .persp.p1 { --pc: #ca8a04; }
+.persp-bar .persp.p2 { --pc: #16a34a; }
+.persp-bar .persp.p3 { --pc: #2563eb; }
+.persp-bar .persp .pbtn.active { border-bottom-color: var(--pc); }
+.persp-bar .persp.p1 .pbtn:hover:not(.active) { border-bottom-color: #f1dc8f; }
+.persp-bar .persp.p2 .pbtn:hover:not(.active) { border-bottom-color: #b9e2c5; }
+.persp-bar .persp.p3 .pbtn:hover:not(.active) { border-bottom-color: #bed2f3; }
+/* 카드 오른쪽 위 이름표: 관점 설명 줄 이름표와 같은 회색 */
+.goto-card .gc-k.badge { background: #eef0f3; color: var(--muted); border: none; font-size: 12px; font-weight: 600; padding: 2px 8px; line-height: normal; }
+/* 업무 계층 아이콘 (계층 색으로 칠해지는 선 아이콘) */
+.layer-ico { display: inline-block; vertical-align: -2px; flex-shrink: 0; }
+.ws-layers .lp { display: inline-flex; align-items: center; gap: 5px; }
+/* 관점 탭 글씨: 칸 배경과 같은 계열의 진한 색 (업무 황토 · 실행 초록 · 구조 파랑) */
+.persp-bar .persp.p1 { --pt: #a16207; }
+.persp-bar .persp.p2 { --pt: #15803d; }
+.persp-bar .persp.p3 { --pt: #1d4ed8; }
+.persp-bar .persp .ptitle,
+.persp-bar .persp .pbtn,
+.persp-bar .persp .pbtn:hover,
+.persp-bar .persp .pbtn.active { color: var(--pt, var(--ink)); }
+.persp-bar .persp .pbtn:not(.active) { opacity: .85; }
+.persp-bar .persp .pbtn:not(.active):hover { opacity: 1; }

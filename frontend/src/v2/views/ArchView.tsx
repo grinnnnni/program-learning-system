@@ -1,5 +1,7 @@
 // Architecture Visualizer: 하나의 업무가 View → Controller → Service → Mapper → DB 계층을 어떻게 지나는지 (구조적 관계)
 import { Fragment, useMemo } from 'react'
+import Arrow from '../../common/Arrow.tsx'
+import LayerIcon from '../components/LayerIcon.tsx'
 import { useV2 } from '../store.ts'
 import { LAYER_INFO, MAIN_LAYERS, type CodeRange, type CodeSymbol, type Layer } from '../types.ts'
 import { fileName, selOverlaps, type ViewProps } from './shared.ts'
@@ -68,7 +70,7 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
               title="누르면 문법 학습 탭에서 이 단계의 코드를 봅니다"
               onClick={() => onPick({ ranges: rangesOf(syms), symbolId: syms[0]?.id, label: `${info.title} 계층`, toSyntax: true })}
             >
-              <div className="lc-icon" style={{ color: info.color }}>{info.icon}</div>
+              <div className="lc-icon" style={{ color: info.color }}><LayerIcon layer={layer} size={20} /></div>
               <div className="lc-title">{info.title}</div>
               <div className="lc-files">{files.join(' / ') || (layer === 'DATABASE' ? syms.map((s) => s.name).join(', ') + ' 테이블' : layer === 'CONTROLLER' ? '프로젝트 밖의 외부 API 서버' : '')}</div>
               <div className="lc-desc">{layer === 'DATABASE' ? `${syms.map((s) => s.name).join(', ')} 테이블에 데이터 저장/조회` : info.desc}</div>
@@ -87,7 +89,7 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
             </div>
             {next && (
               <div className="layer-link">
-                <span className="arrow">↓</span>
+                <span className="arrow"><Arrow dir="down" /></span>
                 <span className="ll-label">{LINK_LABEL[`${layer}>${next.layer}`] ?? '호출'}</span>
                 {!compact && <span className="ll-detail">{linkDetail(layer, next.layer)}</span>}
               </div>

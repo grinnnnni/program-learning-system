@@ -78,3 +78,22 @@ export function blockAt(blocks: LineBlock[], lines: string[], line: number, with
   }
   return best
 }
+
+/**
+ * 줄을 눌렀을 때 한 묶음으로 고를 블록. null이면 그 줄만 고른다.
+ * - 줄이 속한 가장 안쪽 함수 안에서 가장 안쪽 { } 블록 (if · for · try …)
+ * - 함수 본문에 바로 있는 일반 문장이면 그 줄만 (함수 머리 · 닫는 줄은 함수 전체)
+ * - 함수 밖(클래스 필드 등) · { } 가 없는 파일이면 그 줄만
+ * @param fns 이 파일의 함수 범위. top = 파일 최상위 코드(파일 전체 범위)
+ */
+export function selectBlock(blocks: LineBlock[], lines: string[], line: number, fns: (LineBlock & { top?: boolean })[]): LineBlock | null {
+  const owner = fns.filter((s) => s.end > s.start && line >= s.start && line <= s.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]
+  if (!owner) return null
+  const b = blockAt(blocks, lines, line, owner)
+  if (!b || b.end <= b.start) return null
+  if (!owner.top) {
+    const body = blocks.filter((x) => x.start >= owner.start && x.end <= owner.end).sort((x, y) => (y.end - y.start) - (x.end - x.start))[0]
+    if (body && b.end === body.end && b.start <= body.start && line > body.start && line < body.end) return null
+  }
+  return b
+}

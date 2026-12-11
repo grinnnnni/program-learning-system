@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../common/CodeEditor.tsx'
 import FlowCanvas from '../common/FlowCanvas.tsx'
 import MaxPanel from '../common/MaxPanel.tsx'
+import NumIcon from '../common/NumIcon.tsx'
 import Split from '../common/Split.tsx'
 import Topbar from '../common/Topbar.tsx'
 import { lineOf, rangeOf } from '../common/anchors.ts'
@@ -193,7 +194,7 @@ function LearningView({ content, done, onToggleDone }: { content: V1Content; don
       <Split id="v1-main" dir="column" className="v1-rows" initial={[62, 38]} min={[180, 140]}>
       <Split id="v1-top" className="v1-split" initial={[1, 1]} min={260}>
         <MaxPanel title="① 소스코드" className="panel col">
-          <div className="panel-head">① 소스코드 <span className="hint">라인을 클릭하면 담당 업무 단계가 표시됩니다</span></div>
+          <div className="panel-head"><NumIcon n={1} />소스코드 <span className="hint">라인을 클릭하면 담당 업무 단계가 표시됩니다</span></div>
           <div className="filetabs">
             {content.files.map((f) => {
               const mapped = selectedRanges.some((r) => r.file === f.name)
@@ -209,7 +210,7 @@ function LearningView({ content, done, onToggleDone }: { content: V1Content; don
           </div>
         </MaxPanel>
         <MaxPanel title="② 비즈니스 로직" className="panel col">
-          <div className="panel-head">② 비즈니스 로직 <span className="hint">단계를 클릭하면 관련 코드가 강조됩니다</span></div>
+          <div className="panel-head"><NumIcon n={2} />비즈니스 로직 <span className="hint">단계를 클릭하면 관련 코드가 강조됩니다</span></div>
           <div className="grow">
             <FlowCanvas flowKey={content.id} nodes={content.nodes} edges={content.edges} activeIds={activeIds} execId={cur?.nodeId ?? null} onNodeClick={onNodeClick} />
           </div>
@@ -218,7 +219,7 @@ function LearningView({ content, done, onToggleDone }: { content: V1Content; don
 
       <Split id="v1-bottom" className="v1-bottom" initial={[1.2, 1]} min={260}>
         <MaxPanel title="③ 문법 및 코드 설명" className="panel col">
-          <div className="panel-head">③ 문법 및 코드 설명</div>
+          <div className="panel-head"><NumIcon n={3} />문법 및 코드 설명</div>
           {explanation ? (
             <div className="explain">
               <h3>{explanation.title}</h3>

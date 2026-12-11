@@ -5,6 +5,8 @@ import { useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
+import NumIcon from '../../common/NumIcon.tsx'
+import Chevron from '../../common/Chevron.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
@@ -20,7 +22,7 @@ import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
 import { fileName } from '../views/shared.ts'
 import { LAYER_INFO, type CodeSymbol } from '../types.ts'
 import { useProjectFeature } from './useProject.ts'
-import { blockAt, braceBlocks } from '../codeBlocks.ts'
+import { braceBlocks, selectBlock } from '../codeBlocks.ts'
 
 const EMPTY_FF: FileFns = { fns: [], visible: [], locals: [], rawLocals: [], canon: (id) => id, parentOf: new Map(), byId: new Map() }
 
@@ -29,7 +31,7 @@ const KIND_LABEL: Record<string, string> ={ method: '메서드', constructor: '�
 export default function SyntaxPage() {
   const { project: p, feature } = useProjectFeature()
   const st = useV2()
-  const { sel, openFile, reveal, explorerOpen } = st
+  const { sel, openFile, reveal, explorerOpen, history, histIdx } = st
   const navigate = useNavigate()
   const mobile = useMobile()
   const showExp = explorerOpen && !mobile
@@ -151,15 +153,21 @@ export default function SyntaxPage() {
   const openPath = (path: string) => { setFnPick(null); setSimStack([]); st.open(path) }
   const onLineClick = (line: number, opts: { ctrl: boolean; column: number }) => {
     if (!file) return
+    // Ctrl+클릭은 이동하기 전에 누른 줄(블록)을 먼저 골라 둔다 → ◀ 로 돌아오면 그 블록 강조가 되살아난다
+    if (opts.ctrl) selectAt(line)
     if (ident.onClick(line, opts.column, opts.ctrl)) return
+    selectAt(line)
+  }
+  /** 줄 선택 + 블록 강조 */
+  const selectAt = (line: number) => {
+    if (!file) return
     setFnPick(null)
     setNodePick(null)
     st.pickLine(file.path, line)
-    // 블록 단위 선택: 줄이 속한 함수 안에서 가장 안쪽 { } 블록 (함수 밖 · 블록이 없으면 그 줄만)
-    const owner = [...visibleFns, ...locals.filter((l) => l.end > l.start)]
-      .filter((s) => line >= s.start && line <= s.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]
-    const b = owner ? blockAt(blocks, file.lines, line, owner) : null
-    if (b && b.end > b.start) {
+    // 블록 단위 선택 (codeBlocks.selectBlock): if · for 등은 블록 전체, 메서드 본문의 일반 문장은 그 줄만
+    const fns = [...visibleFns, ...locals].map((s) => ({ start: s.start, end: s.end, top: isTopSymbol(s) }))
+    const b = selectBlock(blocks, file.lines, line, fns)
+    if (b) {
       const cur = useV2.getState().sel
       useV2.setState({ sel: { ...cur, ranges: [{ file: file.path, start: b.start, end: b.end }], label: `L${b.start}-${b.end} 블록` } })
     }
@@ -229,6 +237,14 @@ export default function SyntaxPage() {
     st.pick({ ranges: [{ file: last.file, start: last.start, end: last.end }], symbolId: last.id, label: last.name })
   }
   const goCallee = goFn
+  // 이동 이력 ◀ ▶: 이동하기 전 화면으로 돌아가기 · 다시 앞으로
+  const histGo = (dir: -1 | 1) => {
+    setFnPick(null)
+    setNodePick(null)
+    setSimStack([])
+    if (dir < 0) st.back()
+    else st.forward()
+  }
   const goLine = (line: number) => {
     if (!file) return
     setFnPick(null)
@@ -272,7 +288,7 @@ export default function SyntaxPage() {
         </LayerBar>
       )}
 
-      <div className="ws-row">
+      <div className="ws-row syn-row">
       {!explorerOpen && !mobile && <ExplorerRail />}
       <Split id="syn-body" className="v1-body" initial={showExp ? [230, 1000] : [1]} min={showExp ? [150, 560] : [560]}>
         {showExp && <Explorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} />}
@@ -281,21 +297,25 @@ export default function SyntaxPage() {
           <Split id="syn-main" dir="column" className="v1-rows" initial={[62, 38]} min={[200, 150]}>
             <Split id="syn-top" className="v1-split" initial={[1.05, 1]} min={280}>
               <MaxPanel title="① 소스코드" className="panel col">
-                <div className="panel-head">① 소스코드 <span className="hint">라인을 누르면 흐름도 단계와 문법 설명 · 변수 이름을 누르면 정의와 사용 위치 (Ctrl+클릭: 정의로 이동)</span></div>
+                <div className="panel-head"><NumIcon n={1} />소스코드 <span className="hint">라인을 누르면 흐름도 단계와 문법 설명 · 변수 이름을 누르면 정의와 사용 위치 (Ctrl+클릭: 정의로 이동)</span></div>
                 <div className="navbar">
+                  <button className="btn small ghost hist-btn" disabled={histIdx <= 0} onClick={() => histGo(-1)}
+                    title={histIdx > 0 ? `뒤로: ${fileName(history[histIdx - 1].file)}:${history[histIdx - 1].line}` : '뒤로 (이동 이력 없음)'} aria-label="이전 위치로">◀</button>
+                  <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={() => histGo(1)}
+                    title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'} aria-label="다음 위치로">▶</button>
                   <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
                   {file && <span className="badge" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }}>{LAYER_INFO[file.layer].title}</span>}
                   {execNode && <span className="simulated">따라가기 {path!.length}단계</span>}
                 </div>
                 {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
                 <div className="grow">
-                  {file ? <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} />
+                  {file ? <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} />
                     : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
                 </div>
               </MaxPanel>
 
               <MaxPanel title="② 함수 흐름도" className="panel col">
-                <div className="panel-head">② 함수 흐름도 <span className="hint">단계를 누르면 해당 코드가 강조됩니다</span></div>
+                <div className="panel-head"><NumIcon n={2} />함수 흐름도 <span className="hint">단계를 누르면 해당 코드가 강조됩니다</span></div>
                 <div className="syn-fnbar">
                   {fnOptions.length > 0 ? (
                     <select value={fn?.id ?? ''} onChange={(e) => chooseFn(e.target.value)} title="이 파일의 함수 · 메서드">
@@ -328,7 +348,7 @@ export default function SyntaxPage() {
             <Split id="syn-bottom" className="v1-bottom" initial={[1.2, 1]} min={280}>
               <MaxPanel title="③ 문법 및 코드 설명" className="panel col">
                 <div className="panel-head">
-                  ③ 문법 설명 <span className="hint">이 파일의 문법 {usage.length ? `${usage.length}가지` : ''} · 선택한 코드에 쓰인 문법이 강조됩니다</span>
+                  <NumIcon n={3} />문법 설명 <span className="hint">이 파일의 문법 {usage.length ? `${usage.length}가지` : ''} · 선택한 코드에 쓰인 문법이 강조됩니다</span>
                 </div>
                 <div className="explain grow" style={{ overflow: 'auto' }}>
                   {orderNode && <OrderDetail node={orderNode} line={node ? null : selLine} calls={callsIn(orderNode)} onCallee={goCallee} />}
@@ -337,7 +357,7 @@ export default function SyntaxPage() {
               </MaxPanel>
 
               <MaxPanel title="④ 실행 순서 따라가기" className="panel col">
-                <div className="panel-head">④ 실행 순서 따라가기 <span className="simulated">모의 실행</span></div>
+                <div className="panel-head"><NumIcon n={4} />실행 순서 따라가기 <span className="simulated">모의 실행</span></div>
                 {flow ? <Walker flow={flow} byId={byId} path={path} onPath={setPath} onNode={onNodeClick} callees={targetsOf} onEnter={enterCall} stack={simStack.map((f) => f.name)} fnName={fn ? fnLabel(fn) : ''} onLeave={leaveCall} />
                   : <div className="empty">함수를 고르면 실행 순서를 단계별로 따라갈 수 있습니다.</div>}
               </MaxPanel>
@@ -414,7 +434,7 @@ function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; 
             <div key={u.doc.id} ref={u.doc.id === active[0] ? firstHit : undefined}
               className={`sc-item ${isOpen(u.doc.id) ? 'open' : ''} ${active.includes(u.doc.id) ? 'hit' : ''}`}>
               <button className="sc-name" onClick={() => setToggled({ ...toggled, [u.doc.id]: !isOpen(u.doc.id) })}>
-                <span>{isOpen(u.doc.id) ? '▾' : '▸'} {u.doc.name}{active.includes(u.doc.id) && <span className="badge warn" style={{ marginLeft: 6 }}>선택한 코드</span>}</span>
+                <span><Chevron open={isOpen(u.doc.id)} /> {u.doc.name}{active.includes(u.doc.id) && <span className="badge warn" style={{ marginLeft: 6 }}>선택한 코드</span>}</span>
                 <span className="small muted">{u.lines.length}곳</span>
               </button>
               <div className="chips">

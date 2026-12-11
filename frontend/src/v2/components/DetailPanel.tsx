@@ -1,6 +1,9 @@
 // 하단 학습 상세: 코드 설명 | 관계 · 이동(Cross-File Navigation) | 개념 연결(Concept Mapping)
 import { useMemo, useRef } from 'react'
+import Arrow from '../../common/Arrow.tsx'
+import Chevron from '../../common/Chevron.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
+import NumIcon from '../../common/NumIcon.tsx'
 import Split from '../../common/Split.tsx'
 import { CONCEPTS, conceptById, conceptOccurrences, PERSPECTIVE_LABEL } from '../concepts.ts'
 import { explainLine, lineLinks } from '../explain.ts'
@@ -85,10 +88,10 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
           )}
           {links && links.callees.length > 0 && (
             <div>
-              <h5>이 줄에서 호출 → 이동</h5>
+              <h5>이 줄에서 호출 <Arrow /> 이동</h5>
               <div className="chips">{links.callees.map((c, i) => (
                 <button key={i} className="chip" onClick={() => pick({ ranges: [{ file: c.target.file, start: c.target.start, end: c.target.end }], symbolId: c.target.id })}>
-                  → {c.target.kind === 'sql' ? `SQL ${c.target.name}` : c.target.kind === 'table' ? `테이블 ${c.target.name}`
+                  <Arrow /> {c.target.kind === 'sql' ? `SQL ${c.target.name}` : c.target.kind === 'table' ? `테이블 ${c.target.name}`
                     : c.target.http ? `HTTP ${c.target.http.method} ${c.target.http.path}`
                     : c.target.kind === 'component' ? `<${c.target.name} />` : `${c.target.id.split('#').pop()}()`}
                   <span className="muted">{fileName(c.target.file)}</span>
@@ -106,7 +109,7 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
                 const r = t?.file ? { file: t.file, start: t.start, end: t.end } : bean?.registeredAt
                 return (
                   <button key={i} className="chip" disabled={!r} onClick={() => r && pick({ ranges: [r], symbolId: t?.id })}>
-                    {d.dep.type}{d.dep.injection ? `(${d.dep.injection})` : ''} → {t?.name ?? bean?.type ?? d.dep.to}
+                    {d.dep.type}{d.dep.injection ? `(${d.dep.injection})` : ''} <Arrow /> {t?.name ?? bean?.type ?? d.dep.to}
                   </button>
                 )
               })}</div>
@@ -114,10 +117,10 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
           )}
           {links?.symbol && links.callers.length > 0 && (
             <div>
-              <h5>{links.symbol.name}() 을(를) 호출하는 곳 ← 이동</h5>
+              <h5>{links.symbol.name}() 을(를) 호출하는 곳 <Arrow dir="left" /> 이동</h5>
               <div className="chips">{links.callers.map((c, i) => (
                 <button key={i} className="chip" onClick={() => pick({ ranges: [r1(c.source.file, c.call.line)], symbolId: c.source.id })}>
-                  ← {c.source.kind === 'jsfunction' ? `${c.source.name}()` : c.source.id.split('#').pop()} <span className="muted">{fileName(c.source.file)}:{c.call.line}</span>
+                  <Arrow dir="left" /> {c.source.kind === 'jsfunction' ? `${c.source.name}()` : c.source.id.split('#').pop()} <span className="muted">{fileName(c.source.file)}:{c.call.line}</span>
                 </button>
               ))}</div>
             </div>
@@ -132,11 +135,11 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
             <div>
               <h5>다른 관점에서 보기</h5>
               <div className="chips">
-                <button className="chip" onClick={() => setView('business')}>① 업무 흐름</button>
-                <button className="chip" onClick={() => setView('sequence')}>② 호출 시퀀스</button>
-                <button className="chip" onClick={() => setView('timeline')}>② 실행 타임라인</button>
-                <button className="chip" onClick={() => setView('di')}>③ 의존 관계</button>
-                <button className="chip" onClick={() => setView('arch')}>③ 아키텍처</button>
+                <button className="chip" onClick={() => setView('business')}><NumIcon n={1} plain />업무 흐름</button>
+                <button className="chip" onClick={() => setView('sequence')}><NumIcon n={2} plain />호출 시퀀스</button>
+                <button className="chip" onClick={() => setView('timeline')}><NumIcon n={2} plain />실행 타임라인</button>
+                <button className="chip" onClick={() => setView('di')}><NumIcon n={3} plain />의존 관계</button>
+                <button className="chip" onClick={() => setView('arch')}><NumIcon n={3} plain />아키텍처</button>
               </div>
               <div className="small muted" style={{ marginTop: 4 }}>{LAYER_INFO[p.files.find((x) => x.path === target.file)?.layer ?? 'OTHER'].title} 계층 · {fileName(target.file)}:{target.line}</div>
             </div>
@@ -156,7 +159,7 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
               <div key={c.id} className={`concept-card ${on ? 'active' : ''} ${open ? 'open' : ''}`}>
                 <button style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }} aria-expanded={open}
                   title={open ? '다시 누르면 닫고 원래 선택으로 돌아갑니다' : '누르면 설명을 열고 코드에서 쓰인 곳을 강조합니다'} onClick={() => toggleConcept(c.id, c.name)}>
-                  <div className="cn">{open ? '▾' : '▸'} {c.name} <span className="badge gray">{PERSPECTIVE_LABEL[c.perspective]}</span> <span className="small muted">{occ[c.id].length}곳</span></div>
+                  <div className="cn"><Chevron open={open} /> {c.name} <span className="badge gray">{PERSPECTIVE_LABEL[c.perspective]}</span> <span className="small muted">{occ[c.id].length}곳</span></div>
                   <div className="cd">{c.summary}</div>
                 </button>
                 {open && (
@@ -169,7 +172,7 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
                         </button>
                       ))}
                     </div>
-                    <button className="btn small" style={{ marginTop: 6 }} onClick={() => setView(c.view)}>이 개념을 시각화에서 보기 →</button>
+                    <button className="btn small" style={{ marginTop: 6 }} onClick={() => setView(c.view)}>이 개념을 시각화에서 보기 <Arrow /></button>
                   </>
                 )}
               </div>
