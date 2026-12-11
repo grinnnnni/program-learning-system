@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import Arrow from '../../common/Arrow.tsx'
+import HomeIcon from '../../common/HomeIcon.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
@@ -34,9 +35,10 @@ export default function WorkspacePage() {
     st.pick(t)
     if (t.toSyntax) navigate('/v2/syntax')
   }
-  const toSyntax = (l: LayerStep) => {
+  // 업무 계층 단계 → 업무 학습에 머물며 업무 흐름도에서 그 계층의 단계를 강조
+  const onLayer = (l: LayerStep) => {
     st.pick({ ranges: l.ranges, symbolId: l.first, label: `${LAYER_INFO[l.layer].title} 계층` })
-    navigate('/v2/syntax')
+    st.setView('business')
   }
 
   // 처음 들어왔을 때 열린 파일이 없으면 업무의 진입점(Controller)을 연다
@@ -109,7 +111,7 @@ export default function WorkspacePage() {
   return (
     <div className="app">
       <Topbar tab="biz" right={<>
-        <Link className="btn small back-link" to="/v2/overview" title="업무 구조 화면으로"><Arrow dir="left" />업무구조</Link>
+        <Link className="btn small back-link" to="/v2/overview" title="메인화면으로 (파일을 가져왔을 때 처음 나오는 화면)"><HomeIcon />메인화면</Link>
         {mobile && <MobileExplorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
       </>}>
         <b title={f?.http ? `${f.http.method} ${f.http.path}` : undefined}>{f?.name ?? '코드 탐색'}</b>
@@ -117,7 +119,7 @@ export default function WorkspacePage() {
       </Topbar>
 
       {f && (
-        <LayerBar project={p} feature={f} current={currentLayer} hint="누르면 문법 학습 탭에서 이 단계의 코드와 함수 흐름을 봅니다" onPick={toSyntax}>
+        <LayerBar project={p} feature={f} current={currentLayer} hint="누르면 업무 흐름도에서 이 계층의 단계를 강조합니다" onPick={onLayer}>
           {p.features.length > 1 && (
             <select className="feature-select" value={f.id} onChange={(e) => st.setFeature(e.target.value)}>
               {p.features.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -139,7 +141,7 @@ export default function WorkspacePage() {
               <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={st.forward} aria-label="다음 위치로"
                 title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'}>▶</button>
               <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-              {file && <span className="badge" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }}>{LAYER_INFO[file.layer].title}</span>}
+              {file && <button className="badge layer-go" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => navigate('/v2/syntax')} title="문법 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
               {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
             </div>
             {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
@@ -148,7 +150,6 @@ export default function WorkspacePage() {
                 <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} />
               ) : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
             </div>
-            <div className="small muted ws-code-hint" style={{ padding: '3px 10px', borderTop: '1px solid var(--border)' }}>라인 클릭: 연결된 업무 단계·호출·구조 강조 · 이름 클릭: 정의·사용 위치 · <b>Ctrl+클릭</b>: 정의(호출 대상)로 이동 · ◀ ▶: 이동 이력</div>
           </MaxPanel>
 
           <MaxPanel title="시각화" className="panel col">

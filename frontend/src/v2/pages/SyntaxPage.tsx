@@ -1,12 +1,14 @@
 // 문법 학습 화면: 업무 학습과 같은 프로젝트 트리에서 함수 하나를 골라
 // ① 코드 ↔ ② 함수 흐름도(제어 구조) ↔ ③ 문법 설명 ↔ ④ 실행 순서 따라가기(모의)를 서로 연결한다.
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import NumIcon from '../../common/NumIcon.tsx'
 import Chevron from '../../common/Chevron.tsx'
+import Arrow, { ArrowInto } from '../../common/Arrow.tsx'
+import HomeIcon from '../../common/HomeIcon.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
@@ -272,7 +274,10 @@ export default function SyntaxPage() {
 
   return (
     <div className="app">
-      <Topbar tab="syntax" right={mobile ? <MobileExplorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} /> : undefined}>
+      <Topbar tab="syntax" right={<>
+        <Link className="btn small back-link" to="/v2/overview" title="메인화면으로 (파일을 가져왔을 때 처음 나오는 화면)"><HomeIcon />메인화면</Link>
+        {mobile && <MobileExplorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} />}
+      </>}>
         {file && <span className="crumb-file">{file.name}</span>}
         {ownerFn && <><span>›</span><span>{isTopSymbol(ownerFn) ? ownerFn.name : fnTitle(ownerFn.name)}</span></>}
         {fn && <><span>›</span><b>{isTopSymbol(fn) ? fn.name : fnTitle(fn.name)}</b></>}
@@ -290,12 +295,12 @@ export default function SyntaxPage() {
 
       <div className="ws-row syn-row">
       {!explorerOpen && !mobile && <ExplorerRail />}
-      <Split id="syn-body" className="v1-body" initial={showExp ? [230, 1000] : [1]} min={showExp ? [150, 560] : [560]}>
+      <Split id="syn-body" className="syn-body" initial={showExp ? [230, 1000] : [1]} min={showExp ? [150, 560] : [560]}>
         {showExp && <Explorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} />}
 
-        <main className="v1-main">
-          <Split id="syn-main" dir="column" className="v1-rows" initial={[62, 38]} min={[200, 150]}>
-            <Split id="syn-top" className="v1-split" initial={[1.05, 1]} min={280}>
+        <main className="syn-main">
+          <Split id="syn-main" dir="column" className="syn-rows" initial={[62, 38]} min={[200, 150]}>
+            <Split id="syn-top" className="syn-split" initial={[1.05, 1]} min={280}>
               <MaxPanel title="① 소스코드" className="panel col">
                 <div className="panel-head"><NumIcon n={1} />소스코드 <span className="hint">라인을 누르면 흐름도 단계와 문법 설명 · 변수 이름을 누르면 정의와 사용 위치 (Ctrl+클릭: 정의로 이동)</span></div>
                 <div className="navbar">
@@ -304,7 +309,7 @@ export default function SyntaxPage() {
                   <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={() => histGo(1)}
                     title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'} aria-label="다음 위치로">▶</button>
                   <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-                  {file && <span className="badge" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }}>{LAYER_INFO[file.layer].title}</span>}
+                  {file && <button className="badge layer-go" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => (bizFeatures[0] ? toBiz((bizFeatures.find((x) => x.id === feature?.id) ?? bizFeatures[0]).id) : navigate('/v2/workspace'))} title="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
                   {execNode && <span className="simulated">따라가기 {path!.length}단계</span>}
                 </div>
                 {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
@@ -322,11 +327,11 @@ export default function SyntaxPage() {
                       {fnOptions.map(({ sym: s, depth }) => <option key={s.id} value={s.id}>{isTopSymbol(s) ? `▤ ${s.name} (함수 밖에서 바로 실행)` : isLocalSymbol(s) ? `${'\u00a0\u00a0'.repeat(depth)}↳ 안쪽 함수 · ${fnTitle(s.name)} — L${s.start}` : `${KIND_LABEL[s.kind] ?? s.kind} · ${s.name}() — L${s.start}`}</option>)}
                     </select>
                   ) : <span className="small muted">이 파일에는 함수 · 메서드가 없습니다</span>}
-                  {trail.length > 0 && <button className="btn small" onClick={goBack} title="함수 흐름 보기로 들어오기 전의 함수로 돌아갑니다">← {trail[trail.length - 1].name}로</button>}
-                  {ownerFn && <button className="btn small" onClick={() => goFn(ownerFn)} title="이 함수를 정의한 바깥 함수의 흐름도로 돌아갑니다">↑ {fnLabel(ownerFn)}로</button>}
+                  {trail.length > 0 && <button className="btn small" onClick={goBack} title="함수 흐름 보기로 들어오기 전의 함수로 돌아갑니다"><Arrow dir="left" />{trail[trail.length - 1].name}로</button>}
+                  {ownerFn && <button className="btn small" onClick={() => goFn(ownerFn)} title="이 함수를 정의한 바깥 함수의 흐름도로 돌아갑니다"><Arrow dir="up" />{fnLabel(ownerFn)}로</button>}
                   {jumpTargets.slice(0, 4).map(({ sym: s, local }) => (
                     <button key={s.id} className="btn small primary" onClick={() => goFn(s)} title={local ? '선택한 단계가 정의하거나 호출하는 안쪽 함수의 본문 흐름도를 봅니다' : `선택한 단계에서 호출하는 함수의 흐름도를 봅니다 (${s.file}:${s.start})`}>
-                      {local ? `↳ ${fnTitle(s.name)} 본문 흐름 보기` : `→ ${s.name}() 흐름 보기${s.file !== file?.path ? ` · ${fileName(s.file)}` : ''}`}
+                      {local ? <><ArrowInto />{fnTitle(s.name)} 본문 흐름 보기</> : <><Arrow />{s.name}() 흐름 보기{s.file !== file?.path ? ` · ${fileName(s.file)}` : ''}</>}
                     </button>
                   ))}
                   {jumpTargets.length > 4 && <span className="small muted">외 {jumpTargets.length - 4}개 (③ 실행 순서 풀이에서)</span>}
@@ -345,7 +350,7 @@ export default function SyntaxPage() {
               </MaxPanel>
             </Split>
 
-            <Split id="syn-bottom" className="v1-bottom" initial={[1.2, 1]} min={280}>
+            <Split id="syn-bottom" className="syn-bottom" initial={[1.2, 1]} min={280}>
               <MaxPanel title="③ 문법 및 코드 설명" className="panel col">
                 <div className="panel-head">
                   <NumIcon n={3} />문법 설명 <span className="hint">이 파일의 문법 {usage.length ? `${usage.length}가지` : ''} · 선택한 코드에 쓰인 문법이 강조됩니다</span>
@@ -374,7 +379,6 @@ export default function SyntaxPage() {
 function DocBlock({ doc, compact }: { doc: SyntaxDoc; compact?: boolean }) {
   return (
     <div className="syn-doc">
-      <div className="sd-name">{doc.name} <span className="badge gray">{doc.group}</span></div>
       <dl>
         <dt>문법</dt><dd>{doc.desc}</dd>
         <dt>업무에서</dt><dd>{doc.role}</dd>

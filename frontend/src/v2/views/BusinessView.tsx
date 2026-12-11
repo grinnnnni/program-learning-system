@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { scenariosOf } from '../autoScenario.ts'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
+import Arrow from '../../common/Arrow.tsx'
 import { useV2 } from '../store.ts'
 import { callsIn, fileFunctions, flowable, innermostFn, stepTargets, type CallTarget } from '../fnIndex.ts'
 import { buildSyntaxFlow, fnTitle, isLocalSymbol } from '../syntaxFlow.ts'
@@ -139,7 +140,7 @@ function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPic
   return (
     <>
       <div className="seq-legend drill-crumbs">
-        <button className="btn small" onClick={() => onGoTo(stack.length - 1)} title="한 단계 바깥으로">← 뒤로</button>
+        <button className="btn small" onClick={() => onGoTo(stack.length - 1)} title="한 단계 바깥으로"><Arrow dir="left" />뒤로</button>
         <button className="linkish" onClick={() => onGoTo(0)}>업무 흐름</button>
         {stack.map((s, i) => (
           <span key={i}> › {i === stack.length - 1 ? <b>{fnLabel(s)}</b> : <button className="linkish" onClick={() => onGoTo(i + 1)}>{fnLabel(s)}</button>}</span>

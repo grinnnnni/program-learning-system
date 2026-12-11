@@ -21,6 +21,10 @@ interface State {
   project: Project | null
   featureId: string | null
   view: ViewId
+  /** 메인화면(업무 구조)이 따로 기억하는 분석도 · 업무 기능: 다른 화면에 다녀와도 떠나기 전 화면으로 돌아온다 */
+  ovView: ViewId
+  ovFeatureId: string | null
+  setOvView: (v: ViewId) => void
   openFile: string | null
   sel: Selection
   reveal: { line: number; key: number } | null
@@ -40,6 +44,9 @@ interface State {
   pick: (t: { ranges: CodeRange[]; nodeId?: string | null; symbolId?: string | null; conceptId?: string | null; label?: string | null; focus?: CodeRange }) => void
   /** 코드 라인 선택 → 연결된 시각화 요소 강조 */
   pickLine: (file: string, line: number) => void
+  /** 정의 · 파일로 이동(파일 열기 · Ctrl+클릭 · 말풍선 링크)해서 고른 줄 "파일:줄". 다른 줄을 고르면 맞지 않게 된다 */
+  jumpedAt: string | null
+  jumpTo: (file: string, line: number) => void
   clearSel: () => void
   setStep: (scenarioId: string | null, step: number | null) => void
   back: () => void
@@ -71,7 +78,12 @@ export const useV2 = create<State>((set, get) => ({
   },
   project: null,
   featureId: null,
+  jumpedAt: null,
+  jumpTo: (file, line) => { get().open(file, line); get().pickLine(file, line); set({ jumpedAt: file + ':' + line }) },
   view: 'arch',
+  ovView: 'arch',
+  ovFeatureId: null,
+  setOvView: (v) => set({ ovView: v }),
   openFile: null,
   sel: EMPTY,
   reveal: null,
@@ -83,7 +95,7 @@ export const useV2 = create<State>((set, get) => ({
 
   setProject: (p) => set({
     project: p, featureId: p.features[0]?.id ?? null, openFile: null, sel: EMPTY,
-    history: [], histIdx: -1, scenarioId: null, step: null, view: 'arch',
+    history: [], histIdx: -1, scenarioId: null, step: null, view: 'arch', ovView: 'arch', ovFeatureId: null,
   }),
   setFeature: (id) => set({ featureId: id, sel: EMPTY, scenarioId: null, step: null }),
   setView: (v) => set({ view: v }),

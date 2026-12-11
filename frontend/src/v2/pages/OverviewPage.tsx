@@ -1,16 +1,13 @@
 // 업무 구조 화면: 코드를 넣으면 가장 먼저 보이는 화면.
 // 업무 기능을 고르면 계층 구조(View → Controller → Service → Mapper → DB)가 표시되고,
 // 세 관점의 분석도(업무 흐름 / 실행 흐름 / 구조적 관계)로 바로 전환할 수 있다. 요소를 누르면 코드 3분할 화면으로 이동한다.
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import NumIcon from '../../common/NumIcon.tsx'
 import Arrow from '../../common/Arrow.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
-import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
-import { useMobile } from '../../common/useMobile.ts'
-import LayerBar from '../components/LayerBar.tsx'
-import { LAYER_INFO } from '../types.ts'
 import { useV2 } from '../store.ts'
 import type { ViewId } from '../concepts.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
@@ -29,42 +26,38 @@ const DIAGRAMS: { view: ViewId; k: string; color: string; title: string; desc: s
 export default function OverviewPage() {
   const navigate = useNavigate()
   const { project: p, feature: f } = useProjectFeature()
-  const view = useV2((s) => s.view)
+  // 메인화면은 자기 분석도 · 업무 기능을 따로 기억한다 (업무 학습에서 바꿔도 돌아오면 떠나기 전 그대로)
+  const view = useV2((s) => s.ovView)
+  const setOvView = useV2((s) => s.setOvView)
   const setView = useV2((s) => s.setView)
-  const setFeature = useV2((s) => s.setFeature)
+  const featureId = useV2((s) => s.featureId)
+  const ovFeatureId = useV2((s) => s.ovFeatureId)
+  const setFeature = (id: string) => { useV2.setState({ ovFeatureId: id }); useV2.getState().setFeature(id) }
   const pick = useV2((s) => s.pick)
-  const open = useV2((s) => s.open)
-  const explorerOpen = useV2((s) => s.explorerOpen)
-  const mobile = useMobile()
-  const showExp = explorerOpen && !mobile
+  useEffect(() => {
+    if (ovFeatureId && ovFeatureId !== featureId) useV2.getState().setFeature(ovFeatureId)
+    // 어떤 길로 떠나든(요소 클릭 · 상단 탭 · 버튼) 떠날 때의 업무 기능을 기억한다
+    return () => { const id = useV2.getState().featureId; if (id) useV2.setState({ ovFeatureId: id }) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!p) return null
 
-  const onPick = (t: PickTarget) => {
+  /** 메인화면에서 누른 요소 → 업무 학습에서 같은 분석도로 보며 그 코드를 연다 */
+  const onPick = (t: PickTarget, workView: ViewId = view) => {
+    setView(workView)
     pick(t)
     navigate(t.toSyntax ? '/v2/syntax' : '/v2/workspace')
   }
   const flow = f ? p.flows[f.id] : null
-  const chainFiles = new Set(f ? f.chain.map((id) => p.symbols.find((s) => s.id === id)?.file).filter((x): x is string => !!x) : [])
 
   return (
     <div className="app">
-      <Topbar tab="biz" right={mobile ? <MobileExplorer files={p.files} active={null} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일 · 파일을 누르면 문법 학습 탭에서 엽니다"
-        onOpen={(path) => { open(path); navigate('/v2/syntax') }} /> : undefined}>
+      <Topbar tab={null}>
         <b>{f?.name ?? '전체 구조'}</b>
         {f?.http && <span className="mono small crumb-sub">{f.http.method} {f.http.path}</span>}
       </Topbar>
-      {f && (
-        <LayerBar project={p} feature={f} hint="누르면 문법 학습 탭에서 이 단계의 코드와 함수 흐름을 봅니다"
-          onPick={(l) => onPick({ ranges: l.ranges, symbolId: l.first, label: `${LAYER_INFO[l.layer].title} 계층`, toSyntax: true })} />
-      )}
-      <div className="ws-row">
-      {!explorerOpen && !mobile && <ExplorerRail />}
-      <Split id="ov-body" className="ov-body" initial={showExp ? [210, 240, 1000] : [250, 1000]} min={showExp ? [140, 170, 480] : [170, 480]}>
-        {showExp && (
-          <Explorer files={p.files} active={null} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일 · 파일을 누르면 문법 학습 탭에서 엽니다"
-            onOpen={(path) => { open(path); navigate('/v2/syntax') }} />
-        )}
+      {/* 업무 구조 화면: 파일 탐색기(Project Explorer) 없이 업무 기능 목록 + 구조 시각화만 */}
+      <Split id="ov-body" className="ov-body" initial={[250, 1000]} min={[170, 480]}>
         <aside className="ov-side">
           <h4>업무 기능 ({p.features.length})</h4>
           {p.features.map((x) => (
@@ -86,13 +79,12 @@ export default function OverviewPage() {
             <span>출처: {({ sample: '샘플 프로젝트', upload: '폴더 업로드', zip: 'ZIP', github: 'GitHub', paste: '붙여넣기' } as Record<string, string>)[p.source] ?? p.source}</span>
             <span>분석: {p.engine === 'server' ? 'Tree-sitter AST (서버)' : '규칙 기반 (브라우저)'}</span>
           </div>
-          <button className="btn small" style={{ margin: '10px 6px' }} onClick={() => navigate('/v2/workspace')}>코드 탐색 화면 열기 →</button>
         </aside>
 
         <MaxPanel as="main" title="분석도" className="ov-main">
           {f ? (
             <>
-              <PerspectiveBar view={view} onChange={setView} />
+              <PerspectiveBar view={view} onChange={setOvView} />
               {view === 'arch' ? (
                 <div className="ov-content">
                   <div className="layer-wrap">
@@ -100,10 +92,10 @@ export default function OverviewPage() {
                     <div className="goto-grid">
                       {flow && (
                         <div className="panel">
-                          <div className="panel-head"><NumIcon n={1} />{f.name} 업무 단계 {flow.generated ? <span className="badge warn">자동 추정</span> : <span className="badge ok">작성됨</span>}</div>
+                          <div className="panel-head">{f.name} 업무 단계 {flow.generated ? <span className="badge warn">자동 추정</span> : <span className="badge ok">작성됨</span>}</div>
                           <div className="steps-list">
                             {flow.nodes.filter((n) => n.type !== 'END').map((n, i) => (
-                              <button key={n.id} className="step-row" onClick={() => { setView('business'); onPick({ ranges: n.ranges, nodeId: n.id, label: n.label }) }}>
+                              <button key={n.id} className="step-row" onClick={() => onPick({ ranges: n.ranges, nodeId: n.id, label: n.label }, 'business')}>
                                 <span className="sn">{i + 1}</span>
                                 <span style={{ flex: 1 }}>
                                   {n.label}
@@ -117,7 +109,7 @@ export default function OverviewPage() {
                       )}
                       <div className="small muted" style={{ fontWeight: 600, marginTop: 4 }}>이 업무를 다른 분석도로 보기</div>
                       {DIAGRAMS.map((d) => (
-                        <button key={d.view} className="goto-card" onClick={() => setView(d.view)}>
+                        <button key={d.view} className="goto-card" onClick={() => setOvView(d.view)}>
                           <span className="badge gray gc-k"><NumIcon n={'①②③'.indexOf(d.k[0]) + 1} plain />{d.k.replace(/^[①②③]s*/, '')}</span>
                           <span className="gc-t">{d.title} <Arrow /></span>
                           <span className="gc-d">{d.desc}</span>
@@ -144,7 +136,6 @@ export default function OverviewPage() {
           )}
         </MaxPanel>
       </Split>
-      </div>
     </div>
   )
 }

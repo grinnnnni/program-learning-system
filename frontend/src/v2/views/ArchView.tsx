@@ -67,8 +67,8 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
               tabIndex={0}
               className={`layer-card ${active ? 'active' : ''}`}
               style={{ background: info.bg, cursor: 'pointer' }}
-              title="누르면 문법 학습 탭에서 이 단계의 코드를 봅니다"
-              onClick={() => onPick({ ranges: rangesOf(syms), symbolId: syms[0]?.id, label: `${info.title} 계층`, toSyntax: true })}
+              title="누르면 이 단계의 코드를 강조합니다"
+              onClick={() => onPick({ ranges: rangesOf(syms), symbolId: syms[0]?.id, label: `${info.title} 계층` })}
             >
               <div className="lc-icon" style={{ color: info.color }}><LayerIcon layer={layer} size={20} /></div>
               <div className="lc-title">{info.title}</div>
@@ -77,7 +77,7 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
               {!compact && methods.length > 0 && (
                 <div className="lc-syms">
                   {methods.map((s) => (
-                    <button key={s.id} className="lc-sym" onClick={(e) => { e.stopPropagation(); onPick({ ranges: [{ file: s.file, start: s.start, end: s.end }], symbolId: s.id, label: s.id, toSyntax: true }) }}>
+                    <button key={s.id} className="lc-sym" onClick={(e) => { e.stopPropagation(); onPick({ ranges: [{ file: s.file, start: s.start, end: s.end }], symbolId: s.id, label: s.id }) }}>
                       {s.kind === 'sql' ? (s.fqn ? `<${s.sqlType?.toLowerCase()} id="${s.name}">` : s.name)
                         : s.kind === 'component' ? `<${s.name} />`
                         : s.kind === 'route' ? s.name

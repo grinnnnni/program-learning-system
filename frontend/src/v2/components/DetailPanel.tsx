@@ -1,13 +1,14 @@
 // 하단 학습 상세: 코드 설명 | 관계 · 이동(Cross-File Navigation) | 개념 연결(Concept Mapping)
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import Arrow from '../../common/Arrow.tsx'
 import Chevron from '../../common/Chevron.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import NumIcon from '../../common/NumIcon.tsx'
 import Split from '../../common/Split.tsx'
 import { CONCEPTS, conceptById, conceptOccurrences, PERSPECTIVE_LABEL } from '../concepts.ts'
+import { conceptInView } from '../conceptVisual.ts'
 import { explainLine, lineLinks } from '../explain.ts'
-import { useV2, type Selection } from '../store.ts'
+import { useV2, VIEW_GROUPS, type Selection } from '../store.ts'
 import { LAYER_INFO, type CodeRange, type Feature, type Project } from '../types.ts'
 import { fileName, overlaps } from '../views/shared.ts'
 
@@ -18,6 +19,22 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
   const openFile = useV2((s) => s.openFile)
   const pick = useV2((s) => s.pick)
   const setView = useV2((s) => s.setView)
+  const setFeature = useV2((s) => s.setFeature)
+  // 「이 개념을 시각화에서 보기」 안내: 연결된 내용이 없거나, 다른 업무로 옮겨 갔을 때
+  const [visNote, setVisNote] = useState<{ id: string; text: string } | null>(null)
+  const viewName = (v: string) => VIEW_GROUPS.flatMap((g) => g.views).find((x) => x.id === v)?.full ?? v
+  const showConcept = (c: (typeof CONCEPTS)[number]) => {
+    const rs = occ[c.id]
+    if (conceptInView(p, f, c.view, rs)) { setVisNote(null); setView(c.view); return }
+    // 현재 업무에 없으면 이 개념이 그 시각화에 나오는 다른 업무로 옮긴다
+    const other = p.features.find((x) => x.id !== f.id && conceptInView(p, x, c.view, rs))
+    if (!other) { setVisNote({ id: c.id, text: viewName(c.view) + '에는 이 개념과 연결된 내용이 없습니다.' }); return }
+    before.current = null
+    setFeature(other.id)
+    setView(c.view)
+    pick({ ranges: rs, conceptId: c.id, label: c.name })
+    setVisNote({ id: c.id, text: '현재 업무에는 없어서 「' + other.name + '」 업무로 이동했습니다.' })
+  }
 
   const target = sel.line ?? (sel.ranges[0] && sel.ranges[0].file ? { file: (sel.ranges.find((r) => r.file === openFile) ?? sel.ranges[0]).file, line: (sel.ranges.find((r) => r.file === openFile) ?? sel.ranges[0]).start } : null)
   const exp = useMemo(() => (target ? explainLine(p, target.file, target.line) : null), [p, target?.file, target?.line]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -52,7 +69,7 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
     <Split id="ws-detail" className="detail-grid" initial={[1.25, 1, 1]} min={200}>
       {/* 1. 코드 설명 */}
       <div>
-        <div className="panel-head">코드 설명 {exp?.auto ? <span className="badge warn">규칙 기반 자동 설명</span> : exp ? <span className="badge ok">학습용 설명</span> : null}</div>
+        <div className="panel-head">코드 설명 {exp?.auto ? <span className="badge gray">규칙 기반 자동 설명</span> : exp ? <span className="badge ok">학습용 설명</span> : null}</div>
         {exp && target ? (
           <div className="explain">
             <h3>
@@ -172,7 +189,8 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
                         </button>
                       ))}
                     </div>
-                    <button className="btn small" style={{ marginTop: 6 }} onClick={() => setView(c.view)}>이 개념을 시각화에서 보기 <Arrow /></button>
+                    <button className="btn small" style={{ marginTop: 6 }} onClick={() => showConcept(c)}>이 개념을 시각화에서 보기 <Arrow /></button>
+                    {visNote?.id === c.id && <div className="concept-novis" role="status">{visNote.text}</div>}
                   </>
                 )}
               </div>

@@ -25,10 +25,33 @@ export const isTopSymbol = (s: CodeSymbol) => s.id.endsWith(TOP_SUFFIX)
 /** JS 문법으로 읽을 파일: .js · .ts 와 <script>를 품은 화면 파일(.html · .jsp · .vue …) */
 export const isJsLike = (file: SourceFile) => file.language === 'javascript' || file.language === 'typescript' || /\.(html?|jsp|jspf|vue|svelte|ejs|hbs|php)$/i.test(file.path)
 
-/** JS / TS 파일에 함수 밖 실행 코드가 있으면 '파일 최상위 코드' 심볼을 돌려준다 */
+const isHtml = (file: SourceFile) => /\.html?$/i.test(file.path)
+
+/** HTML의 <script> 본문만 남기고 나머지(마크업 · 외부 · JSON 스크립트)는 공백으로 바꾼 줄들 (줄 · 칸 위치 유지) */
+const scriptCache = new WeakMap<string[], string[]>()
+function scriptOnly(lines: string[]): string[] {
+  const hit = scriptCache.get(lines)
+  if (hit) return hit
+  const src = lines.join('\n')
+  let out = src.replace(/[^\n]/g, ' ')
+  for (const m of src.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const attrs = m[1]
+    if (/\bsrc\s*=/i.test(attrs)) continue
+    const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]
+    if (type && !/^(text\/javascript|application\/javascript|module|text\/babel)$/i.test(type)) continue
+    const from = m.index + m[0].indexOf('>') + 1
+    out = out.slice(0, from) + m[2] + out.slice(from + m[2].length)
+  }
+  const res = out.split('\n')
+  scriptCache.set(lines, res)
+  return res
+}
+
+/** JS / TS 파일(또는 HTML의 <script>)에 함수 밖 실행 코드가 있으면 '파일 최상위 코드' 심볼을 돌려준다 */
 export function topLevelSymbol(file: SourceFile, fns: CodeSymbol[]): CodeSymbol | null {
-  if (file.language !== 'javascript' && file.language !== 'typescript') return null
-  const { bare } = mask(file.lines, { backtick: true })
+  const html = isHtml(file)
+  if (file.language !== 'javascript' && file.language !== 'typescript' && !html) return null
+  const bare = html ? mask(scriptOnly(file.lines), { backtick: true }).bare : mask(file.lines, { backtick: true }).bare
   const inFn = (l: number) => fns.some((f) => l >= f.start && l <= f.end)
   const has = bare.some((t, i) => {
     const x = t.trim()
@@ -791,6 +814,13 @@ function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
   const js = isJsLike(file)
   let masked = maskCache.get(file.lines)
   if (!masked) { masked = mask(file.lines, { backtick: js, html: /\.(jsp|html?)$/i.test(file.path) }); maskCache.set(file.lines, masked) }
+  // HTML 파일 최상위 코드: <script> 본문만 읽는다 (마크업은 공백)
+  if (isTopSymbol(fn) && isHtml(file)) {
+    const only = scriptOnly(file.lines)
+    let m = maskCache.get(only)
+    if (!m) { m = mask(only, { backtick: true }); maskCache.set(only, m) }
+    masked = m
+  }
   const { code, bare } = masked
   const s0 = Math.max(1, fn.start)
   const e0 = Math.min(file.lines.length, Math.max(fn.end, fn.start))
@@ -813,16 +843,20 @@ function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
   }
 
   // 함수 본문 찾기: 첫 매개변수 괄호 다음의 '{' 또는 '=>'
+  const arrowBody = (j: number): Parsed => {
+    const k = P.ws(j + 2)
+    if (S[k] === '{') return { P, stmts: P.list(k + 1, P.match(k)), hasBody: true, local: null }
+    const e = P.simpleEnd(k, S.length)
+    return { P, stmts: [{ t: 'jump', kind: 'return', text: 'return ' + C.slice(k, e).trim(), s: P.line(k), e: P.lastLine(k, e) }], hasBody: true, local: null }
+  }
   const paren = S.indexOf('(')
+  // 괄호 없는 매개변수 하나짜리 화살표 함수: const f = o => {…} (첫 '('는 본문 안의 if( 등)
+  const bare1 = /^[^({;]*?[\w$]\s*=>/.exec(S)
+  if (bare1 && (paren < 0 || bare1[0].length <= paren + 2)) return arrowBody(bare1[0].length - 2)
   if (paren >= 0) {
     const q = P.match(paren)
     for (let j = q + 1; j < S.length; j++) {
-      if (S.startsWith('=>', j)) {
-        const k = P.ws(j + 2)
-        if (S[k] === '{') return { P, stmts: P.list(k + 1, P.match(k)), hasBody: true, local: null }
-        const e = P.simpleEnd(k, S.length)
-        return { P, stmts: [{ t: 'jump', kind: 'return', text: 'return ' + C.slice(k, e).trim(), s: P.line(k), e: P.lastLine(k, e) }], hasBody: true, local: null }
-      }
+      if (S.startsWith('=>', j)) return arrowBody(j)
       if (S[j] === '{') return { P, stmts: P.list(j + 1, P.match(j)), hasBody: true, local: null }
       if (S[j] === ';') break // 추상 · 인터페이스 메서드
     }

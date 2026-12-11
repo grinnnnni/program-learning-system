@@ -9,3 +9,13 @@ export default function Arrow({ dir = 'right', className = '' }: { dir?: keyof t
     </svg>
   )
 }
+
+/** ↳ 대신: 아래로 내려가 오른쪽으로 꺾이는 뭉뚝한 화살표 (안쪽으로 들어가기) */
+export function ArrowInto({ className = '' }: { className?: string }) {
+  return (
+    <svg className={`arrow-ico ${className}`} width="12" height="11" viewBox="0 0 12 11" fill="none" stroke="currentColor" strokeWidth="2.2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 1.5v3.5a1.5 1.5 0 0 0 1.5 1.5h6" /><path d="M7 3.8 9.7 6.5 7 9.2" />
+    </svg>
+  )
+}

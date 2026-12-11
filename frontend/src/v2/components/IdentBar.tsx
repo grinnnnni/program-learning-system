@@ -3,6 +3,7 @@
 // - Ctrl+클릭: 정의로 바로 이동
 import { useMemo, useState } from 'react'
 import type { Mark } from '../../common/CodeEditor.tsx'
+import Arrow from '../../common/Arrow.tsx'
 import { identAt, importTargetFor, linkRangeAt, type IdentInfo } from '../identRefs.ts'
 import { useV2 } from '../store.ts'
 import type { Project, SourceFile } from '../types.ts'
@@ -29,8 +30,8 @@ export function useIdent(project: Project | null, file: SourceFile | null) {
   const goDef = (i: IdentInfo | null = info) => {
     if (!i) return false
     // 같은 파일 안의 정의도 이동 이력(◀ ▶)에 남긴다
-    if (i.def && file) { useV2.getState().open(file.path, i.def.line); useV2.getState().pickLine(file.path, i.def.line); return true }
-    if (i.ext) { useV2.getState().open(i.ext.file, i.ext.line); useV2.getState().pickLine(i.ext.file, i.ext.line); return true }
+    if (i.def && file) { useV2.getState().jumpTo(file.path, i.def.line); return true }
+    if (i.ext) { useV2.getState().jumpTo(i.ext.file, i.ext.line); return true }
     return false
   }
 
@@ -46,7 +47,7 @@ export function useIdent(project: Project | null, file: SourceFile | null) {
     // 경로 문자열('./FileTree.tsx')을 Ctrl+클릭: 그 파일을 연다
     if (ctrl && !i) {
       const t = importTargetFor(project, file, line, null)
-      if (t) { useV2.getState().open(t.file, t.line); useV2.getState().pickLine(t.file, t.line); return true }
+      if (t) { useV2.getState().jumpTo(t.file, t.line); return true }
     }
     return ctrl && goDef(i)
   }
@@ -69,7 +70,7 @@ export default function IdentBar({ info, onGo, onClose }: { info: IdentInfo; onG
         {ext && <span className="badge gray">{ext.kind}</span>}
         <span className="small muted">{def ? `정의 L${def.line}` : ext ? `정의 ${fileName(ext.file)}:${ext.line}` : '정의 없음'} · 사용 {uses.length}곳</span>
         <span style={{ flex: 1 }} />
-        {(def || ext) && <button className="btn small" onClick={onGo} title="Ctrl+클릭으로도 이동합니다">{ext ? `${fileName(ext.file)} 열기 →` : '정의로 이동'}</button>}
+        {(def || ext) && <button className="btn small" onClick={onGo} title={ext ? `${fileName(ext.file)} 열기 (Ctrl+클릭으로도 이동합니다)` : 'Ctrl+클릭으로도 이동합니다'}>{ext ? <>파일 열기 <Arrow /></> : <>정의로 이동 <Arrow /></>}</button>}
         <button className="btn small ghost" onClick={onClose} title="강조 지우기">✕</button>
       </div>
       {(def || ext) && <div className="ib-code" onClick={onGo} title="정의로 이동"><span className="mono small muted">L{def?.line ?? ext!.line}</span> <code>{def?.code ?? ext!.code}</code></div>}
