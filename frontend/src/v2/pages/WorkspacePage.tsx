@@ -17,6 +17,7 @@ import { fileName, type PickTarget } from '../views/shared.ts'
 import { featureAt, lineLinks } from '../explain.ts'
 import { scenariosOf } from '../autoScenario.ts'
 import { useV2 } from '../store.ts'
+import ModeGate from '../components/ModeGate.tsx'
 import { LAYER_INFO } from '../types.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
 import { PROJECT_ONLY, useProjectFeature } from './useProject.ts'
@@ -24,7 +25,12 @@ import { braceBlocks, selectBlock } from '../codeBlocks.ts'
 import { fileFunctions } from '../fnIndex.ts'
 import { isTopSymbol } from '../syntaxFlow.ts'
 
+/** 업무 학습: 문법 학습과 따로 코드 위치를 기억한다 */
 export default function WorkspacePage() {
+  return <ModeGate mode="biz"><WorkspaceScreen /></ModeGate>
+}
+
+function WorkspaceScreen() {
   const { project: p, feature: f } = useProjectFeature()
   const st = useV2()
   const { sel, openFile, reveal, view, scenarioId, step, history, histIdx, explorerOpen } = st
@@ -36,7 +42,7 @@ export default function WorkspacePage() {
   // 업무 계층 단계 → 문법 학습 탭에서 그 단계의 코드 · 함수 흐름 보기
   const onViewPick = (t: PickTarget) => {
     st.pick(t)
-    if (t.toSyntax) navigate('/v2/syntax')
+    if (t.toSyntax) { st.carryNav(); navigate('/v2/syntax') }
   }
   // 업무 계층 단계 → 업무 학습에 머물며 업무 흐름도에서 그 계층의 단계를 강조
   const onLayer = (l: LayerStep) => {

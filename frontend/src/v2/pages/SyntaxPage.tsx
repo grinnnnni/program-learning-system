@@ -16,6 +16,7 @@ import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.t
 import { useMobile } from '../../common/useMobile.ts'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { useV2 } from '../store.ts'
+import ModeGate from '../components/ModeGate.tsx'
 import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
 import { evalOrder, meaningOf } from '../stmtMeaning.ts'
 import { callsIn as callsInRange, fileFunctions, stepTargets, type CallTarget, type FileFns } from '../fnIndex.ts'
@@ -31,7 +32,12 @@ const EMPTY_FF: FileFns = { fns: [], visible: [], locals: [], rawLocals: [], can
 
 const KIND_LABEL: Record<string, string> ={ method: '메서드', constructor: '생성자', function: '함수', component: '컴포넌트', hook: '훅', jsfunction: '함수' }
 
+/** 문법 학습: 업무 학습과 따로 코드 위치를 기억한다 */
 export default function SyntaxPage() {
+  return <ModeGate mode="syntax"><SyntaxScreen /></ModeGate>
+}
+
+function SyntaxScreen() {
   const { project: p, feature } = useProjectFeature()
   const st = useV2()
   const { sel, openFile, reveal, explorerOpen, history, histIdx } = st
@@ -272,6 +278,7 @@ export default function SyntaxPage() {
     if (!file || !fn) return
     st.setFeature(featureId)
     st.pick({ ranges: [{ file: file.path, start: fn.start, end: fn.end }], symbolId: fn.id, label: fn.name })
+    st.carryNav() // 이 함수를 업무 학습에서 이어서 본다
     navigate('/v2/workspace')
   }
 
@@ -313,7 +320,7 @@ export default function SyntaxPage() {
                   <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={() => histGo(1)}
                     title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'} aria-label="다음 위치로">▶</button>
                   <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-                  {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => (bizFeatures[0] ? toBiz((bizFeatures.find((x) => x.id === feature?.id) ?? bizFeatures[0]).id) : navigate('/v2/workspace'))} aria-label="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+                  {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => navigate('/v2/workspace')} aria-label="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
               {file && layerTip.tip}
                   {execNode && <span className="simulated">따라가기 {path!.length}단계</span>}
                 </div>

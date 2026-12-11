@@ -9,6 +9,7 @@ import Arrow from '../../common/Arrow.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import { useV2 } from '../store.ts'
+import ModeGate from '../components/ModeGate.tsx'
 import type { ViewId } from '../concepts.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
 import type { PickTarget } from '../views/shared.ts'
@@ -23,7 +24,12 @@ const DIAGRAMS: { view: ViewId; k: string; color: string; title: string; desc: s
   { view: 'timeline', k: '② 실행 흐름', color: '#15803d', title: '실행 타임라인', desc: '한 줄씩 실행하며 호출 스택과 변수 값 변화를 추적 (모의 실행)' },
 ]
 
+/** 메인화면: 고른 요소는 업무 학습에서 이어 보므로 업무 학습의 코드 위치를 쓴다 */
 export default function OverviewPage() {
+  return <ModeGate mode="biz"><OverviewScreen /></ModeGate>
+}
+
+function OverviewScreen() {
   const navigate = useNavigate()
   const { project: p, feature: f } = useProjectFeature()
   // 메인화면은 자기 분석도 · 업무 기능을 따로 기억한다 (업무 학습에서 바꿔도 돌아오면 떠나기 전 그대로)
@@ -46,6 +52,7 @@ export default function OverviewPage() {
   const onPick = (t: PickTarget, workView: ViewId = view) => {
     setView(workView)
     pick(t)
+    if (t.toSyntax) useV2.getState().carryNav()
     navigate(t.toSyntax ? '/v2/syntax' : '/v2/workspace')
   }
   const flow = f ? p.flows[f.id] : null

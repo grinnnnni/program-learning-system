@@ -17,6 +17,12 @@ const EMPTY: Selection = { ranges: [], line: null, nodeId: null, symbolId: null,
 
 interface Loc { file: string; line: number }
 
+/** 학습 화면 종류: 문법 학습과 업무 학습은 코드 위치(열린 파일 · 선택 · 이동 이력)를 따로 기억한다 */
+export type StudyMode = 'syntax' | 'biz'
+/** 화면마다 따로 기억하는 코드 위치 */
+interface NavSlot { openFile: string | null; sel: Selection; reveal: { line: number; key: number } | null; history: HistLoc[]; histIdx: number; jumpedAt: string | null }
+const EMPTY_NAV: NavSlot = { openFile: null, sel: EMPTY, reveal: null, history: [], histIdx: -1, jumpedAt: null }
+
 interface State {
   project: Project | null
   featureId: string | null
@@ -34,6 +40,15 @@ interface State {
   step: number | null
   /** Project Explorer 보이기 (문법 학습 · 업무 학습 공통, 브라우저에 저장) */
   explorerOpen: boolean
+  /** 지금 코드 위치를 쓰고 있는 학습 화면과, 다른 화면의 저장된 위치 */
+  navOwner: StudyMode | null
+  navSlots: Partial<Record<StudyMode, NavSlot>>
+  /** 다음 화면 전환 때 지금 위치를 그대로 가져갈지 (「이 코드를 업무에서 보기」 같은 명시적 이동) */
+  navCarry: boolean
+  /** 학습 화면에 들어올 때: 떠나는 화면의 위치를 저장하고, 들어오는 화면의 위치를 되살린다 */
+  enterMode: (mode: StudyMode) => void
+  /** 지금 보는 코드 위치를 가지고 다른 학습 화면으로 간다 (navigate 직전에 부른다) */
+  carryNav: () => void
 
   setProject: (p: Project) => void
   setFeature: (id: string) => void
@@ -92,10 +107,24 @@ export const useV2 = create<State>((set, get) => ({
   scenarioId: null,
   step: null,
   explorerOpen: localStorage.getItem('codeflow.explorer') !== 'hidden',
+  navOwner: null,
+  navSlots: {},
+  navCarry: false,
+  carryNav: () => set({ navCarry: true }),
+  enterMode: (mode) => {
+    const st = get()
+    if (st.navOwner === mode) { if (st.navCarry) set({ navCarry: false }); return }
+    const cur: NavSlot = { openFile: st.openFile, sel: st.sel, reveal: st.reveal, history: st.history, histIdx: st.histIdx, jumpedAt: st.jumpedAt }
+    const slots = st.navOwner ? { ...st.navSlots, [st.navOwner]: cur } : st.navSlots
+    // 처음 들어온 화면은 지금 상태를 그대로 쓴다
+    const next = st.navCarry || !st.navOwner ? cur : (slots[mode] ?? EMPTY_NAV)
+    set({ ...next, reveal: next.openFile ? { line: next.reveal?.line ?? next.sel.line?.line ?? 1, key: ++revealKey } : null, navSlots: slots, navOwner: mode, navCarry: false })
+  },
 
   setProject: (p) => set({
     project: p, featureId: p.features[0]?.id ?? null, openFile: null, sel: EMPTY,
     history: [], histIdx: -1, scenarioId: null, step: null, view: 'arch', ovView: 'arch', ovFeatureId: null,
+    jumpedAt: null, reveal: null, navOwner: null, navSlots: {}, navCarry: false,
   }),
   setFeature: (id) => set({ featureId: id, sel: EMPTY, scenarioId: null, step: null }),
   setView: (v) => set({ view: v }),
