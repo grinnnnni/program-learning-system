@@ -46,7 +46,7 @@ export default function TimelineView({ project: p, feature: f, onPick, mode }: V
         <input type="range" min={0} max={(sc?.steps.length ?? 1) - 1} value={step ?? 0} onChange={(e) => go(Number(e.target.value))} />
         <span className="small muted">{step === null ? '-' : step + 1} / {sc?.steps.length}</span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: mode === 'full' ? '1fr 1fr' : '1fr', flex: 1, minHeight: 0, overflow: 'auto' }}>
+      <div className={`tl-grid ${mode === 'full' && cur ? 'two' : ''}`}>
         <div className="timeline-list">
           <div className="small muted" style={{ padding: '2px 6px 6px' }}>{sc?.description}</div>
           {sc?.steps.map((s, i) => (
@@ -61,7 +61,7 @@ export default function TimelineView({ project: p, feature: f, onPick, mode }: V
           ))}
         </div>
         {cur && (
-          <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 10, borderLeft: mode === 'full' ? '1px solid var(--border)' : undefined, borderTop: mode === 'full' ? undefined : '1px solid var(--border)' }}>
+          <div className="tl-detail">
             <div className="note">
               <b>{fileName(cur.file)}:{cur.line}</b> — {cur.note}
               {cur.cond && <div style={{ marginTop: 4 }}><span className="cond">{cur.cond.expr} → <span className={`badge ${cur.cond.result ? 'ok' : 'bad'}`}>{cur.cond.result ? 'TRUE' : 'FALSE'}</span></span></div>}

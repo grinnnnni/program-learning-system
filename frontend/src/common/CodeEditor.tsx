@@ -65,6 +65,8 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
   }, [onLineClick])
 
   const handleMount: OnMount = (editor, monaco) => {
+    // 휴대폰 키보드 방지 (보조): 편집기 입력란이 키보드를 부르지 않게 한다
+    editor.getDomNode()?.querySelectorAll('textarea').forEach((t) => { t.setAttribute('inputmode', 'none'); t.readOnly = true })
     if (!goRegistered) {
       goRegistered = true
       monaco.editor.registerCommand(GO_CMD, (_acc: unknown, id: number) => goHandlers.get(id)?.())
@@ -141,6 +143,8 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
       onMount={handleMount}
       options={{
         readOnly: true,
+        // 휴대폰: 코드를 눌러도 키보드가 뜨지 않게. EditContext 대신 textarea를 써야 domReadOnly(입력란 읽기 전용)가 적용된다
+        editContext: false,
         minimap: { enabled: false },
         fontSize: 13,
         lineHeight: 20,

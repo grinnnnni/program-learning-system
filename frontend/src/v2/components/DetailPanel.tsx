@@ -14,6 +14,13 @@ import { fileName, overlaps } from '../views/shared.ts'
 
 const r1 = (file: string, line: number): CodeRange => ({ file, start: line, end: line })
 
+/** 설명 글: 여러 줄(항목 여러 개)이면 목록(li)으로, 한 줄이면 그대로 */
+function items(text: string) {
+  const lines = text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+  if (lines.length < 2) return text
+  return <ul className="exp-items">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+}
+
 export default function DetailPanel({ project: p, feature: f }: { project: Project; feature: Feature }) {
   const sel = useV2((s) => s.sel)
   const openFile = useV2((s) => s.openFile)
@@ -77,12 +84,12 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
               <span className="small muted mono">{fileName(target.file)}:{exp.start}{exp.end !== exp.start ? `-${exp.end}` : ''}</span>
             </h3>
             <dl>
-              {exp.syntax && <><dt>문법</dt><dd style={{ whiteSpace: 'pre-line' }}>{exp.syntax}</dd></>}
-              {exp.role && <><dt>업무상 역할</dt><dd>{exp.role}</dd></>}
-              {exp.reason && <><dt>사용 이유</dt><dd>{exp.reason}</dd></>}
-              {exp.result && <><dt>실행 결과</dt><dd>{exp.result}</dd></>}
+              {exp.syntax && <><dt>문법</dt><dd>{items(exp.syntax)}</dd></>}
+              {exp.role && <><dt>업무상 역할</dt><dd>{items(exp.role)}</dd></>}
+              {exp.reason && <><dt>사용 이유</dt><dd>{items(exp.reason)}</dd></>}
+              {exp.result && <><dt>실행 결과</dt><dd>{items(exp.result)}</dd></>}
               {exp.alternative && <><dt>대체 구현</dt><dd><code>{exp.alternative}</code></dd></>}
-              {exp.caution && <><dt>실무 주의</dt><dd>{exp.caution}</dd></>}
+              {exp.caution && <><dt>실무 주의</dt><dd>{items(exp.caution)}</dd></>}
               {!!exp.concepts?.length && <><dt>관련 개념</dt><dd className="chips">{exp.concepts.map((c) => <button key={c} className="chip concept" onClick={() => pick({ ranges: occ[c], conceptId: c, label: conceptById(c)?.name })}>{conceptById(c)?.name}</button>)}</dd></>}
             </dl>
           </div>

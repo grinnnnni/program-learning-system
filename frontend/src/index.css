@@ -923,3 +923,35 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .vtip.float.right { left: auto; transform: none; }
 .vtip.float.right::before { left: auto; right: 14px; margin-left: 0; }
 .badge.layer-go:hover { text-decoration: none; }
+
+/* 코드 설명: 여러 항목은 목록으로 */
+.exp-items { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.exp-items li { padding-left: 2px; }
+.exp-items li::marker { color: var(--subtle); }
+
+/* 모바일: 관점 탭 · 업무 계층 바는 한 줄로 두고 옆으로 밀어서(가로 스크롤) 본다 */
+@media (max-width: 900px) {
+  .persp-bar, .ws-layers {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  .persp-bar::-webkit-scrollbar, .ws-layers::-webkit-scrollbar { display: none; }
+  .persp-bar .persp, .persp-bar .persp .pbtns, .ws-layers > * { flex-shrink: 0; }
+  .persp-bar .persp .pbtns { flex-wrap: nowrap; }
+  .ws-layers > span[style*="flex: 1"] { display: none; }
+  .ws-layers .feature-select { margin-left: 8px; }
+}
+
+/* 실행 타임라인: 단계 목록 + (현재 단계가 있으면) 오른쪽 상세. 모바일은 위아래로 */
+.tl-grid { display: grid; grid-template-columns: 1fr; flex: 1; min-height: 0; overflow: auto; }
+.tl-grid.two { grid-template-columns: 1fr 1fr; }
+.tl-detail { padding: 8px 12px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); min-width: 0; }
+.tl-grid.two .tl-detail { border-top: 0; border-left: 1px solid var(--border); }
+@media (max-width: 900px) {
+  .tl-grid.two { grid-template-columns: 1fr; }
+  .tl-grid.two .tl-detail { border-left: 0; border-top: 1px solid var(--border); }
+}
+
+/* 패널 제목은 한 줄로(줄바꿈 없음), 옆의 설명(hint)만 여러 줄로 넘어갈 수 있다 */
+.panel-head { white-space: nowrap; }
+.panel-head .hint { white-space: normal; min-width: 0; flex: 1 1 auto; }
