@@ -9,6 +9,7 @@ import NumIcon from '../../common/NumIcon.tsx'
 import Chevron from '../../common/Chevron.tsx'
 import Arrow, { ArrowInto } from '../../common/Arrow.tsx'
 import HomeIcon from '../../common/HomeIcon.tsx'
+import { useHoverTip } from '../../common/HoverTip.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
@@ -35,6 +36,8 @@ export default function SyntaxPage() {
   const st = useV2()
   const { sel, openFile, reveal, explorerOpen, history, histIdx } = st
   const navigate = useNavigate()
+  const layerTip = useHoverTip('업무 학습으로 이동', 'right')
+  const homeTip = useHoverTip('메인화면으로 이동', 'right')
   const mobile = useMobile()
   const showExp = explorerOpen && !mobile
   const [fnPick, setFnPick] = useState<{ file: string; id: string } | null>(null)
@@ -275,7 +278,8 @@ export default function SyntaxPage() {
   return (
     <div className="app">
       <Topbar tab="syntax" right={<>
-        <Link className="btn small back-link" to="/v2/overview" title="메인화면으로 (파일을 가져왔을 때 처음 나오는 화면)"><HomeIcon />메인화면</Link>
+        <Link className="btn small back-link" to="/v2/overview" aria-label="메인화면으로 이동" {...homeTip.handlers}><HomeIcon />메인화면</Link>
+        {homeTip.tip}
         {mobile && <MobileExplorer files={p.files} active={filePath} highlight={fnFiles} hint="● 표시: 함수 · 메서드가 있는 파일" onOpen={openPath} />}
       </>}>
         {file && <span className="crumb-file">{file.name}</span>}
@@ -309,7 +313,8 @@ export default function SyntaxPage() {
                   <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={() => histGo(1)}
                     title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'} aria-label="다음 위치로">▶</button>
                   <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-                  {file && <button className="badge layer-go" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => (bizFeatures[0] ? toBiz((bizFeatures.find((x) => x.id === feature?.id) ?? bizFeatures[0]).id) : navigate('/v2/workspace'))} title="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+                  {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => (bizFeatures[0] ? toBiz((bizFeatures.find((x) => x.id === feature?.id) ?? bizFeatures[0]).id) : navigate('/v2/workspace'))} aria-label="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+              {file && layerTip.tip}
                   {execNode && <span className="simulated">따라가기 {path!.length}단계</span>}
                 </div>
                 {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}

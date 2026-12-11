@@ -916,3 +916,10 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .feature-item.active { background: #e9ecf2; border-color: #c8cedb; }
 .feature-item:hover:not(.active) { background: #f2f4f8; }
 .feature-item.active:hover { background: #e3e7ef; }
+
+/* 다른 요소에 가려지지 않는 말풍선 (HoverTip: body에 고정 위치로 그린다). 모양은 상단 탭 말풍선(.vtip)과 같다 */
+.vtip.float { position: fixed; opacity: 1; visibility: visible; z-index: 10000; transition: none; }
+.vtip.float.center { transform: translateX(-50%); }
+.vtip.float.right { left: auto; transform: none; }
+.vtip.float.right::before { left: auto; right: 14px; margin-left: 0; }
+.badge.layer-go:hover { text-decoration: none; }

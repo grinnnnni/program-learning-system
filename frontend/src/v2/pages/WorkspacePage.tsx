@@ -5,6 +5,7 @@ import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import Arrow from '../../common/Arrow.tsx'
 import HomeIcon from '../../common/HomeIcon.tsx'
+import { useHoverTip } from '../../common/HoverTip.tsx'
 import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
@@ -28,6 +29,8 @@ export default function WorkspacePage() {
   const st = useV2()
   const { sel, openFile, reveal, view, scenarioId, step, history, histIdx, explorerOpen } = st
   const navigate = useNavigate()
+  const layerTip = useHoverTip('문법 학습으로 이동', 'right')
+  const homeTip = useHoverTip('메인화면으로 이동', 'right')
   const mobile = useMobile()
   const showExp = explorerOpen && !mobile
   // 업무 계층 단계 → 문법 학습 탭에서 그 단계의 코드 · 함수 흐름 보기
@@ -111,7 +114,8 @@ export default function WorkspacePage() {
   return (
     <div className="app">
       <Topbar tab="biz" right={<>
-        <Link className="btn small back-link" to="/v2/overview" title="메인화면으로 (파일을 가져왔을 때 처음 나오는 화면)"><HomeIcon />메인화면</Link>
+        <Link className="btn small back-link" to="/v2/overview" aria-label="메인화면으로 이동" {...homeTip.handlers}><HomeIcon />메인화면</Link>
+        {homeTip.tip}
         {mobile && <MobileExplorer files={p.files} active={openFile} highlight={chainFiles} hint="● 표시: 현재 업무에 포함된 파일" onOpen={openFromTree} />}
       </>}>
         <b title={f?.http ? `${f.http.method} ${f.http.path}` : undefined}>{f?.name ?? '코드 탐색'}</b>
@@ -141,7 +145,8 @@ export default function WorkspacePage() {
               <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={st.forward} aria-label="다음 위치로"
                 title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'}>▶</button>
               <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-              {file && <button className="badge layer-go" style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => navigate('/v2/syntax')} title="문법 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+              {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => navigate('/v2/syntax')} aria-label="문법 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+              {file && layerTip.tip}
               {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
             </div>
             {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
