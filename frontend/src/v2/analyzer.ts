@@ -15,12 +15,15 @@ const EXT_LANG: Record<string, string> = {
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
   prisma: 'plaintext', properties: 'ini', yml: 'yaml', yaml: 'yaml', json: 'json',
+  css: 'css', scss: 'scss', less: 'less',
 }
 export const SUPPORTED_EXT = Object.keys(EXT_LANG)
 
 export function isSupportedPath(path: string): boolean {
   const p = path.replace(/\\/g, '/')
   if (SKIP_DIR.test(p)) return false
+  // 압축된 라이브러리 파일(….min.css · ….min.js)은 읽을 수 없으니 뺀다
+  if (/\.min\.(js|css)$/i.test(p)) return false
   const ext = p.split('.').pop()?.toLowerCase() ?? ''
   return ext in EXT_LANG
 }
@@ -136,7 +139,7 @@ const joinPath = (a: string, b: string) => ('/' + [a, b].join('/')).replace(/\/+
 function classifyLayer(path: string, content: string): Layer {
   const lang = languageOf(path)
   const name = path.split('/').pop() ?? path
-  if (/\.(jsp|html?|vue)$/i.test(path)) return 'VIEW'
+  if (/\.(jsp|html?|vue|css|scss|less)$/i.test(path)) return 'VIEW'
   if (lang === 'javascript' || lang === 'typescript') return /webapp|static|public|resources\/static/.test(path) ? 'VIEW' : 'OTHER'
   if (lang === 'sql') return 'DATABASE'
   if (lang === 'xml') return /<mapper[\s>]/.test(content) ? 'MAPPER' : 'CONFIG'

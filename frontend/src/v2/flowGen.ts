@@ -122,7 +122,7 @@ export function generateFlow(p: Project, f: Feature): BizFlow {
     const hasBrace = bare[i].slice(col).includes('{') || (bare[i + 1]?.trim().startsWith('{') ?? false)
     const thenEnd = hasBrace ? blockEnd(bare, i, col) : i
     processCalls(sym, depth, i, i)
-    const condId = emit({ type: 'CONDITION', label: `${short(cond)} ?`, ranges: [{ file: sym.file, start: i + 1, end: thenEnd + 1 }], description: `조건식: ${cond}` })
+    const condId = emit({ type: 'CONDITION', label: short(cond), ranges: [{ file: sym.file, start: i + 1, end: thenEnd + 1 }], description: `조건식: ${cond}` })
     prev = [{ id: condId, label: 'TRUE', kind: 'true' }]
     if (hasBrace) walkBlock(sym, isEntry, depth, code, bare, i + 1, thenEnd - 1)
     else {

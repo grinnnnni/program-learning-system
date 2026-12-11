@@ -49,6 +49,11 @@ function scriptOnly(lines: string[]): string[] {
 
 /** JS / TS 파일(또는 HTML의 <script>)에 함수 밖 실행 코드가 있으면 '파일 최상위 코드' 심볼을 돌려준다 */
 export function topLevelSymbol(file: SourceFile, fns: CodeSymbol[]): CodeSymbol | null {
+  // CSS: 함수가 없으므로 파일 전체(규칙이 적용되는 순서)를 흐름도 하나로 본다
+  if (/\.(css|scss|less)$/i.test(file.path)) {
+    if (!file.content.includes('{')) return null
+    return { id: file.path + TOP_SUFFIX, kind: 'function', name: '스타일 규칙 (위에서 아래로 적용)', file: file.path, start: 1, end: file.lines.length, layer: file.layer, annotations: [], params: '' }
+  }
   const html = isHtml(file)
   if (file.language !== 'javascript' && file.language !== 'typescript' && !html) return null
   const bare = html ? mask(scriptOnly(file.lines), { backtick: true }).bare : mask(file.lines, { backtick: true }).bare
@@ -77,7 +82,7 @@ type Stmt =
   | { t: 'try'; s: number; e: number; body: Stmt[]; catches: { param: string; s: number; e: number; body: Stmt[] }[]; fin: { s: number; e: number; body: Stmt[] } | null }
   | { t: 'switch'; expr: string; s: number; e: number; cases: { label: string; arrow: boolean; s: number; body: Stmt[] }[] }
   | { t: 'case'; label: string; arrow: boolean; s: number }
-  | { t: 'jump'; kind: 'return' | 'throw' | 'break' | 'continue'; text: string; s: number; e: number }
+  | { t: 'jump'; kind: 'return' | 'throw' | 'break' | 'continue'; text: string; s: number; e: number; implicit?: boolean }
   /** 호출 인자로 넘긴 콜백(화살표 함수 · 람다 · function)의 본문. iter면 요소마다 반복 */
   | { t: 'cb'; iter: boolean; method: string; head: string; s: number; e: number; body: Stmt[]; expr?: boolean }
   /** 중첩 함수 · 클래스 선언: 정의만 하고 지금 실행하지 않는다 */
@@ -134,9 +139,8 @@ class Parser {
       const q = S.indexOf('(', p)
       if (q < 0 || q >= b) return null
       const r = this.match(q)
-      let x = r + 1
-      while (x < b && S[x] !== '{') x = S[x] === '(' ? this.match(x) + 1 : x + 1
-      return x < b ? { ps: k, params: this.text(q + 1, r).trim(), body: x } : null
+      const x = this.bodyAt(r + 1, b)
+      return x >= 0 && S[x] === '{' ?{ ps: k, params: this.text(q + 1, r).trim(), body: x } : null
     }
     let pe: number
     let params: string
@@ -297,6 +301,28 @@ class Parser {
 
   text(a: number, b: number) { return this.C.slice(a, b) }
 
+  /** 매개변수 괄호 뒤 x부터 본문 시작('{' 또는 '=>') 위치. ';'를 만나거나 못 찾으면 -1.
+   *  TS 반환 타입의 객체 타입 `: { a: string } | null {` 은 본문이 아니므로 건너뛴다 */
+  bodyAt(x: number, b: number) {
+    const S = this.S
+    let prev = ')'
+    for (; x < b; x++) {
+      const c = S[x]
+      if (/\s/.test(c)) continue
+      if (c === ';') return -1
+      if (S.startsWith('=>', x)) return x
+      if (c === '{') {
+        if (!':|&<,('.includes(prev)) return x
+        x = this.match(x) // 타입 자리의 { … } (객체 타입)
+        prev = '}'
+        continue
+      }
+      if (c === '(' || c === '[') { x = this.match(x); prev = ')'; continue }
+      prev = c
+    }
+    return -1
+  }
+
   /** b 직전의 마지막 글자가 있는 줄 */
   lastLine(a: number, b: number) {
     let k = b - 1
@@ -339,7 +365,8 @@ class Parser {
         const prev = S.slice(i, j).trimEnd()
         const k = this.ws(j)
         const nx = S.slice(k, k + 8)
-        if (prev && !/[=+\-*/%&|^!<>?:,.([{]$/.test(prev) && !/^([.?:&|+\-*/%=>,]|else\b|catch\b|finally\b)/.test(nx)) return j
+        // d++ · i-- 처럼 증감 연산자로 끝나면 문장이 끝난 것으로 본다
+        if (prev && (/(\+\+|--)$/.test(prev) || !/[=+\-*/%&|^!<>?:,.([{]$/.test(prev)) && !/^[.?:&|+\-*/%=>,]/.test(nx)) return j // 다음 줄의 else는 if 쪽에서 이어 읽는다
       }
     }
     return end
@@ -506,8 +533,8 @@ class Parser {
       if (q < 0 || q >= end) return null
       b = this.match(q) + 1
     }
-    while (b < end && S[b] !== '{' && S[b] !== ';') b = S[b] === '(' ? this.match(b) + 1 : b + 1
-    if (S[b] !== '{') return null
+    b = this.bodyAt(b, end)
+    if (b < 0 || S[b] !== '{') return null
     const j = this.match(b)
     const head = this.text(i, b).replace(/\s+/g, ' ').trim()
     const nm = kw === 'function' ? /function\s*\*?\s*([\w$]+)/.exec(S.slice(k, b))?.[1] : undefined
@@ -574,7 +601,7 @@ class Parser {
         if (body) {
           const inner = this.callbacks(k, x)
           out.push({ t: 'cb', iter, method, head, expr: true, s: this.line(paramsStart), e: this.lastLine(k, x),
-            body: [...inner, { t: 'jump', kind: 'return', text: 'return ' + body, s: this.line(k), e: this.lastLine(k, x) }] })
+            body: [...inner, { t: 'jump', kind: 'return', text: body, implicit: true, s: this.line(k), e: this.lastLine(k, x) }] })
         }
         j = x
         continue
@@ -620,9 +647,9 @@ function simpleKind(text: string): 'statement' | 'call' | 'output' {
 }
 
 const NODE_TYPE: Record<SyntaxKind, string> = {
-  start: 'START', end: 'END', statement: 'PROCESS', call: 'FUNCTION', output: 'OUTPUT', iterate: 'LOOP', callback: 'FUNCTION', define: 'PROCESS',
+  start: 'START', end: 'END', statement: 'PROCESS', call: 'FUNCTION', output: 'PRINT', iterate: 'LOOP', callback: 'FUNCTION', define: 'PROCESS',
   if: 'CONDITION', for: 'LOOP', foreach: 'LOOP', while: 'LOOP', do: 'LOOP', switch: 'CONDITION',
-  try: 'TRY', catch: 'EXCEPTION', finally: 'PROCESS', return: 'OUTPUT', throw: 'ERROR', break: 'PROCESS', continue: 'PROCESS',
+  try: 'TRY', catch: 'EXCEPTION', finally: 'PROCESS', return: 'RETURN', throw: 'ERROR', break: 'PROCESS', continue: 'PROCESS',
 }
 
 class Builder {
@@ -699,7 +726,7 @@ class Builder {
   one(st: Exclude<Stmt, { t: 'simple' }>, cur: Pend[], ctx: Ctx): Pend[] {
     switch (st.t) {
       case 'if': {
-        const c = this.add('if', `${squash(st.cond, 40)} ?`, st.s, st.s, undefined, [{ text: st.cond, s: st.s, e: st.s }])
+        const c = this.add('if', squash(st.cond, 40), st.s, st.s, undefined, [{ text: st.cond, s: st.s, e: st.s }])
         this.link(cur, c)
         const thenEx = this.seq(st.then, [{ from: c, kind: 'true', label: 'TRUE' }], ctx)
         const elseEx = st.els ? this.seq(st.els, [{ from: c, kind: 'false', label: 'FALSE' }], ctx) : [{ from: c, kind: 'false' as const, label: 'FALSE' }]
@@ -769,14 +796,15 @@ class Builder {
           return [{ from: L, kind: 'false', label: '모든 요소 처리 후' }]
         }
         const K = this.add('callback', label, st.s, st.s, `콜백 함수 · 호출될 때 실행 · ${lines}`)
-        this.nodes[this.nodes.length - 1].note = `${st.method || '함수'}()에 넘긴 콜백 함수. 넘겨받은 쪽이 호출할 때(이벤트 · 응답 도착 등) 본문이 실행된다.`
+        this.nodes[this.nodes.length - 1].note = `${st.method || '함수'}()에 인자로 넘겨준 함수(콜백). 지금 바로 실행되지 않고, ${st.method || '그 함수'}()가 나중에 불러 줄 때(클릭 이벤트, 서버 응답 도착 등) 본문이 실행된다.`
         this.link(cur, K)
         const ex = this.seq(st.body, [{ from: K, label: '콜백 실행' }], { brk: null, cont: null, catches: null, ret: { list: ret, label: '콜백 끝' } })
         return [...ex, ...ret]
       }
       case 'jump': {
         if (st.kind === 'return') {
-          const R = this.add('return', squash(st.text), st.s, st.e, undefined, [{ text: st.text, s: st.s, e: st.e }])
+          const R = this.add('return', squash(st.implicit ? '→ ' + st.text : st.text), st.s, st.e, undefined, [{ text: st.text, s: st.s, e: st.e }])
+          if (st.implicit) this.nodes[this.nodes.length - 1].note = '화살표 함수 본문이 식 하나뿐이면 return을 쓰지 않아도 그 식의 값을 바로 돌려준다.'
           this.link(cur, R)
           if (ctx.ret) { ctx.ret.list.push({ from: R, label: ctx.ret.label }); return [] }
           this.link([{ from: R, label: '값 반환' }], this.endId)
@@ -813,14 +841,8 @@ const maskCache = new WeakMap<string[], ReturnType<typeof mask>>()
 function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
   const js = isJsLike(file)
   let masked = maskCache.get(file.lines)
-  if (!masked) { masked = mask(file.lines, { backtick: js, html: /\.(jsp|html?)$/i.test(file.path) }); maskCache.set(file.lines, masked) }
-  // HTML 파일 최상위 코드: <script> 본문만 읽는다 (마크업은 공백)
-  if (isTopSymbol(fn) && isHtml(file)) {
-    const only = scriptOnly(file.lines)
-    let m = maskCache.get(only)
-    if (!m) { m = mask(only, { backtick: true }); maskCache.set(only, m) }
-    masked = m
-  }
+  // HTML은 <script> 본문만 남기고 읽는다: 마크업 글자가 최상위 코드로 섞여 들어가지 않게
+  if (!masked) { masked = isHtml(file) ? mask(scriptOnly(file.lines), { backtick: true }) : mask(file.lines, { backtick: js, html: /\.jsp$/i.test(file.path) }); maskCache.set(file.lines, masked) }
   const { code, bare } = masked
   const s0 = Math.max(1, fn.start)
   const e0 = Math.min(file.lines.length, Math.max(fn.end, fn.start))
@@ -839,7 +861,7 @@ function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
     if (S[f.body] === '{') return { P, stmts: P.list(f.body + 1, P.match(f.body)), hasBody: true, local: { params: f.params } }
     const e = P.exprEnd(f.body, S.length)
     const body = C.slice(f.body, e).trim()
-    return { P, stmts: [...P.callbacks(f.body, e), { t: 'jump', kind: 'return', text: 'return ' + body, s: P.line(f.body), e: P.lastLine(f.body, e) }], hasBody: true, local: { params: f.params } }
+    return { P, stmts: [...P.callbacks(f.body, e), { t: 'jump', kind: 'return', text: body, implicit: true, s: P.line(f.body), e: P.lastLine(f.body, e) }], hasBody: true, local: { params: f.params } }
   }
 
   // 함수 본문 찾기: 첫 매개변수 괄호 다음의 '{' 또는 '=>'
@@ -847,19 +869,17 @@ function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
     const k = P.ws(j + 2)
     if (S[k] === '{') return { P, stmts: P.list(k + 1, P.match(k)), hasBody: true, local: null }
     const e = P.simpleEnd(k, S.length)
-    return { P, stmts: [{ t: 'jump', kind: 'return', text: 'return ' + C.slice(k, e).trim(), s: P.line(k), e: P.lastLine(k, e) }], hasBody: true, local: null }
+    return { P, stmts: [{ t: 'jump', kind: 'return', text: C.slice(k, e).trim(), implicit: true, s: P.line(k), e: P.lastLine(k, e) }], hasBody: true, local: null }
   }
   const paren = S.indexOf('(')
   // 괄호 없는 매개변수 하나짜리 화살표 함수: const f = o => {…} (첫 '('는 본문 안의 if( 등)
   const bare1 = /^[^({;]*?[\w$]\s*=>/.exec(S)
   if (bare1 && (paren < 0 || bare1[0].length <= paren + 2)) return arrowBody(bare1[0].length - 2)
   if (paren >= 0) {
-    const q = P.match(paren)
-    for (let j = q + 1; j < S.length; j++) {
-      if (S.startsWith('=>', j)) return arrowBody(j)
-      if (S[j] === '{') return { P, stmts: P.list(j + 1, P.match(j)), hasBody: true, local: null }
-      if (S[j] === ';') break // 추상 · 인터페이스 메서드
-    }
+    // 반환 타입의 { … } 객체 타입은 건너뛴다. ';'가 먼저 나오면 본문 없는 추상 · 인터페이스 메서드
+    const j = P.bodyAt(P.match(paren) + 1, S.length)
+    if (j >= 0 && S.startsWith('=>', j)) return arrowBody(j)
+    if (j >= 0) return { P, stmts: P.list(j + 1, P.match(j)), hasBody: true, local: null }
   }
   return { P, stmts: [], hasBody: false, local: null }
 }
@@ -899,7 +919,152 @@ export function localFunctions(file: SourceFile, fn: CodeSymbol, depth = 3): Cod
  * 심볼(함수 · 메서드 · 컴포넌트 · 안쪽 함수)의 순서도.
  * locals: 이 파일의 안쪽 함수 목록. 주면 그 함수를 호출하는 단계에 '본문 흐름 보기' 연결을 단다.
  */
+// ---------------------------------------------------------------------------
+// CSS: 함수가 없으므로 "규칙이 위에서 아래로 적용되는 순서"를 흐름도로 그린다.
+// 규칙(선택자 { … })은 차례로, @media는 조건(◇: 맞으면 안의 규칙 적용 · 아니면 건너뜀), @keyframes · @font-face는 정의.
+// ---------------------------------------------------------------------------
+export const isCssFile = (file: SourceFile) => /\.(css|scss|less)$/i.test(file.path)
+
+interface CssItem { kind: 'rule' | 'cond' | 'def' | 'stmt'; head: string; s: number; e: number; decls: number; body: CssItem[] }
+
+function parseCss(lines: string[]): CssItem[] {
+  const blankOut = (t: string) => t.replace(/[^\n]/g, ' ')
+  // 주석 지우기 (/* */, SCSS · LESS의 // — url(http://…)의 //는 남김). 위치는 유지
+  const T = lines.join('\n').replace(/\/\*[\s\S]*?\*\//g, blankOut).split('\n').map((l) => l.replace(/(^|[^:])\/\/.*$/, blankOut)).join('\n')
+  const starts = [0]
+  for (let k = 0; k < T.length; k++) if (T[k] === '\n') starts.push(k + 1)
+  const lineAt = (pos: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= pos) lo = m; else hi = m - 1 } return lo + 1 }
+  let i = 0
+  const skipStr = (q: string) => { i++; while (i < T.length && T[i] !== q) { if (T[i] === '\\') i++; i++ } }
+  const block = (): CssItem[] => {
+    const out: CssItem[] = []
+    while (i < T.length) {
+      while (i < T.length && /\s/.test(T[i])) i++
+      if (i >= T.length) break
+      if (T[i] === '}') { i++; break }
+      const from = i
+      let paren = 0
+      while (i < T.length && !(paren === 0 && (T[i] === '{' || T[i] === ';' || T[i] === '}'))) {
+        if (T[i] === '"' || T[i] === "'") skipStr(T[i])
+        else if (T[i] === '(') paren++
+        else if (T[i] === ')') paren--
+        i++
+      }
+      const head = T.slice(from, i).replace(/\s+/g, ' ').trim()
+      if (T[i] === ';' || T[i] === '}' || i >= T.length) {
+        if (T[i] === ';') i++
+        // 규칙 밖의 문장: @import · $변수 등. 규칙 안의 선언(색: 값)은 세기만 한다
+        if (head) out.push({ kind: 'stmt', head, s: lineAt(from), e: lineAt(Math.max(from, i - 1)), decls: 0, body: [] })
+        continue
+      }
+      i++ // '{'
+      const inner = block()
+      const s = lineAt(from)
+      const e = lineAt(Math.max(from, i - 1))
+      const decls = inner.filter((x) => x.kind === 'stmt').length
+      const nested = inner.filter((x) => x.kind !== 'stmt')
+      if (/^@(media|supports|container)\b/i.test(head)) out.push({ kind: 'cond', head, s, e, decls, body: nested })
+      else if (/^@(keyframes|-webkit-keyframes|font-face|page|property|counter-style|mixin|function)\b/i.test(head)) out.push({ kind: 'def', head, s, e, decls, body: [] })
+      else {
+        out.push({ kind: 'rule', head, s, e, decls, body: [] })
+        // SCSS · LESS 중첩 규칙: 바깥 규칙 다음에 차례로 적용되는 규칙으로 펼친다
+        out.push(...nested)
+      }
+    }
+    return out
+  }
+  return block()
+}
+
+function buildCssFlow(file: SourceFile, fn: CodeSymbol): SyntaxFlow {
+  const B = new Builder(file.lines, fn.id)
+  const items = parseCss(file.lines)
+  const startId = B.add('start', `${file.name} 스타일 적용`, 1, 1, '위에서 아래로 차례로 적용 (뒤의 규칙이 앞을 덮어씀)')
+  const RULE_NOTE = '선택자에 맞는 요소에 { } 안의 속성을 적용한다. 같은 요소에 여러 규칙이 맞으면 더 구체적인 선택자가, 같으면 뒤에 오는 규칙이 이긴다.'
+  // 구역 제목: 줄 맨 앞에서 시작하는 /* … */ 주석 (예: /* ---------- 흐름도 노드 ---------- */)
+  const sections: { line: number; title: string }[] = []
+  {
+    const src = file.lines.join('\n')
+    for (const m of src.matchAll(/\/\*([\s\S]*?)\*\//g)) {
+      const before = src.lastIndexOf('\n', m.index) + 1
+      if (src.slice(before, m.index).trim()) continue // 줄 중간의 주석은 제목이 아님
+      const title = m[1].split('\n').map((x) => x.replace(/[-=*#~_]{2,}/g, ' ').trim()).find(Boolean)
+      if (title) sections.push({ line: src.slice(0, m.index).split('\n').length, title: squash(title, 28) })
+    }
+  }
+  const sectionBetween = (a: number, b: number) => sections.filter((x) => x.line > a && x.line < b).pop()
+  const MAX_RULES = 12 // 구역 제목이 없을 때 한 상자에 묶는 규칙 수
+  const span = (s: number, e: number) => (s === e ? `L${s}` : `L${s}-${e}`)
+
+  const seq = (list: CssItem[], pend: Pend[], parentEnd: number): Pend[] => {
+    let cur = pend
+    let buf: CssItem[] = []
+    let bufKind: CssItem['kind'] | null = null
+    let title: string | null = null
+    let lastEnd = parentEnd
+    const flush = () => {
+      if (!buf.length) return
+      const s = buf[0].s
+      const e = buf[buf.length - 1].e
+      let id: string
+      if (bufKind === 'rule') {
+        const label = title ? `${title} · 규칙 ${buf.length}개` : buf.length > 1 ? `${squash(buf[0].head, 28)} 외 ${buf.length - 1}개 규칙` : `${squash(buf[0].head, 40)} { … }`
+        id = B.add('statement', label, s, e, `${buf.reduce((n, r) => n + r.decls, 0)}개 속성 · ${span(s, e)}`,
+          buf.map((r) => ({ text: `${r.head} { 속성 ${r.decls}개 }`, s: r.s, e: r.e })))
+        B.nodes[B.nodes.length - 1].note = RULE_NOTE
+      } else if (bufKind === 'def') {
+        const names = buf.map((d) => d.head.replace(/^@[\w-]+\s*/, '') || d.head)
+        const label = buf.length > 1 ? `정의: ${squash(names.slice(0, 3).join(', '), 34)}${buf.length > 3 ? ` 외 ${buf.length - 3}개` : ''}` : `${squash(buf[0].head, 40)} 정의`
+        id = B.add('define', label, s, e, `정의만 함 · ${span(s, e)}`, buf.map((d) => ({ text: d.head, s: d.s, e: d.e })))
+        const kf = buf.some((d) => /keyframes/i.test(d.head))
+        const ff = buf.some((d) => /font-face/i.test(d.head))
+        B.nodes[B.nodes.length - 1].note = kf && !ff
+          ? '애니메이션 동작을 이름으로 등록만 한다. animation: 이름 … 을 쓴 규칙에서 실제로 움직인다.'
+          : ff && !kf ? '웹 글꼴을 이름으로 등록만 한다. font-family로 그 이름을 쓴 곳에 적용된다.'
+            : '애니메이션 · 글꼴 · 묶음을 이름으로 등록만 한다. 그 이름을 쓰는 규칙에서 적용된다.'
+      } else {
+        const imp = buf.every((x) => /^@(import|use|forward|charset)\b/i.test(x.head))
+        const label = buf.length > 1 ? `${imp ? '불러오기' : '변수 · 설정'} ${buf.length}개: ${squash(buf[0].head, 26)} …` : squash(buf[0].head, 44)
+        id = B.add(imp ? 'call' : 'statement', label, s, e, `${imp ? '다른 스타일 불러오기' : '변수 · 설정'} · ${span(s, e)}`, buf.map((x) => ({ text: x.head, s: x.s, e: x.e })))
+        B.nodes[B.nodes.length - 1].note = imp ? '다른 CSS(또는 SCSS) 파일의 규칙을 이 자리에 불러온다.' : '이후 규칙에서 쓸 값(변수)이나 문서 설정을 정한다.'
+      }
+      B.link(cur, id)
+      cur = [{ from: id }]
+      buf = []
+      bufKind = null
+    }
+    for (const it of list) {
+      // 구역 제목(주석)이 나오면 새 상자로 나누고, 그 제목을 상자 이름으로 쓴다
+      const sec = sectionBetween(lastEnd, it.s)
+      if (sec) { flush(); title = sec.title }
+      lastEnd = it.e
+      if (it.kind === 'rule' || it.kind === 'def' || it.kind === 'stmt') {
+        if (bufKind !== it.kind || (it.kind === 'rule' && !title && buf.length >= MAX_RULES)) flush()
+        bufKind = it.kind
+        buf.push(it)
+        continue
+      }
+      flush()
+      const cond = it.head.replace(/^@\w[\w-]*\s*/, '').trim() || it.head
+      const c = B.add('if', squash(cond, 40), it.s, it.s, `${it.head.split(' ')[0]} · ${span(it.s, it.e)}`, [{ text: it.head, s: it.s, e: it.s }])
+      B.nodes[B.nodes.length - 1].note = '조건(화면 너비 · 지원 기능 등)이 맞을 때만 안의 규칙을 적용하고, 맞지 않으면 건너뛴다.'
+      B.link(cur, c)
+      const thenEx = it.body.length ? seq(it.body, [{ from: c, kind: 'true', label: 'TRUE' }], it.s) : [{ from: c, kind: 'true' as const, label: 'TRUE' }]
+      cur = [...thenEx, { from: c, kind: 'false', label: 'FALSE' }]
+    }
+    flush()
+    return cur
+  }
+  const ex = seq(items, [{ from: startId }], 0)
+  B.endId = 'n_end'
+  const last = file.lines.length
+  B.nodes.push({ id: B.endId, kind: 'end', type: 'END', label: '스타일 적용 끝', sub: `L${last}`, start: last, end: last, code: '', stmts: [] })
+  B.link(ex, B.endId)
+  return { nodes: B.nodes, edges: B.edges }
+}
+
 export function buildSyntaxFlow(file: SourceFile, fn: CodeSymbol, locals: CodeSymbol[] = []): SyntaxFlow {
+  if (isCssFile(file)) return buildCssFlow(file, fn)
   const { stmts, hasBody, local } = parseSymbol(file, fn)
   const B = new Builder(file.lines, fn.id)
 

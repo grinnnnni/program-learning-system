@@ -19,7 +19,7 @@ import { useV2 } from '../store.ts'
 import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
 import { evalOrder, meaningOf } from '../stmtMeaning.ts'
 import { callsIn as callsInRange, fileFunctions, stepTargets, type CallTarget, type FileFns } from '../fnIndex.ts'
-import { buildSyntaxFlow, fnTitle, FN_KINDS, isLocalSymbol, isTopSymbol, localBase, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
+import { buildSyntaxFlow, fnTitle, FN_KINDS, isCssFile, isLocalSymbol, isTopSymbol, localBase, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
 import IdentBar, { useIdent } from '../components/IdentBar.tsx'
 import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
 import { fileName } from '../views/shared.ts'
@@ -329,7 +329,7 @@ export default function SyntaxPage() {
                 <div className="syn-fnbar">
                   {fnOptions.length > 0 ? (
                     <select value={fn?.id ?? ''} onChange={(e) => chooseFn(e.target.value)} title="이 파일의 함수 · 메서드">
-                      {fnOptions.map(({ sym: s, depth }) => <option key={s.id} value={s.id}>{isTopSymbol(s) ? `▤ ${s.name} (함수 밖에서 바로 실행)` : isLocalSymbol(s) ? `${'\u00a0\u00a0'.repeat(depth)}↳ 안쪽 함수 · ${fnTitle(s.name)} — L${s.start}` : `${KIND_LABEL[s.kind] ?? s.kind} · ${s.name}() — L${s.start}`}</option>)}
+                      {fnOptions.map(({ sym: s, depth }) => <option key={s.id} value={s.id}>{isTopSymbol(s) ? (file && isCssFile(file) ? `▤ ${s.name}` : `▤ ${s.name} (함수 밖에서 바로 실행)`) : isLocalSymbol(s) ? `${'\u00a0\u00a0'.repeat(depth)}↳ 안쪽 함수 · ${fnTitle(s.name)} — L${s.start}` : `${KIND_LABEL[s.kind] ?? s.kind} · ${s.name}() — L${s.start}`}</option>)}
                     </select>
                   ) : <span className="small muted">이 파일에는 함수 · 메서드가 없습니다</span>}
                   {trail.length > 0 && <button className="btn small" onClick={goBack} title="함수 흐름 보기로 들어오기 전의 함수로 돌아갑니다"><Arrow dir="left" />{trail[trail.length - 1].name}로</button>}
@@ -432,7 +432,7 @@ function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; 
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
   const isOpen = (id: string) => toggled[id] ?? active.includes(id)
   const firstHit = (el: HTMLDivElement | null) => { if (el) el.scrollIntoView({ block: 'nearest' }) }
-  if (!usage.length) return <div className="empty">이 파일 형식(Java · JS · TS · JSP)이 아니어서 문법 목록을 만들 수 없습니다.</div>
+  if (!usage.length) return <div className="empty">이 파일에서 설명할 문법 항목을 찾지 못했습니다. (지원: Java · JavaScript/TypeScript · HTML · JSP · XML · SQL · YAML · properties · JSON)</div>
   const groups = [...new Set(usage.map((u) => u.doc.group))]
   return (
     <div className="syn-cat">

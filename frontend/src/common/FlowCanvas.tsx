@@ -22,6 +22,8 @@ const TYPE_STYLE: Record<string, { bg: string; border: string; color: string; na
   CONDITION: { bg: '#fff7e0', border: '#d4a000', color: '#713f12', name: '조건 판단', shape: 'diamond' },
   INPUT: { bg: '#e7f6ec', border: '#22a05a', color: '#14532d', name: '입력' },
   OUTPUT: { bg: '#e7f6ec', border: '#22a05a', color: '#14532d', name: '결과 응답' },
+  RETURN: { bg: '#e7f6ec', border: '#22a05a', color: '#14532d', name: '값 반환' },
+  PRINT: { bg: '#e7f6ec', border: '#22a05a', color: '#14532d', name: '출력' },
   DATABASE: { bg: '#f3e8fd', border: '#9b4fd6', color: '#581c87', name: '데이터' },
   DB_SELECT: { bg: '#f3e8fd', border: '#9b4fd6', color: '#581c87', name: '데이터 조회' },
   DB_INSERT: { bg: '#f3e8fd', border: '#9b4fd6', color: '#581c87', name: '데이터 등록' },

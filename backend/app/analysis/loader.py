@@ -19,6 +19,7 @@ LANG_BY_EXT = {
     "js": "javascript", "jsx": "javascript", "mjs": "javascript", "cjs": "javascript",
     "ts": "typescript", "tsx": "typescript", "mts": "typescript", "cts": "typescript",
     "prisma": "prisma", "properties": "ini", "yml": "yaml", "yaml": "yaml", "json": "json",
+    "css": "css", "scss": "scss", "less": "less",
 }
 # json/yaml/properties는 스택 판별·설정 확인용으로 일부만 포함
 SOURCE_ROOTS = {"src", "app", "lib", "main", "frontend", "backend", "server", "client", "web", "packages", "apps", "pages", "components", "webapp"}

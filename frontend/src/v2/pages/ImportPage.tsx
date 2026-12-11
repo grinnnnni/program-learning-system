@@ -9,7 +9,7 @@ import { annotateSample, buildSampleProject, SAMPLE_FILES, SAMPLE_NAME } from '.
 import { useV2 } from '../store.ts'
 import type { Project } from '../types.ts'
 
-const UPLOAD_EXT = /\.(java|jsp|html?|xml|sql|jsx?|mjs|cjs|tsx?|mts|cts|prisma|properties|ya?ml|json|zip)$/i
+const UPLOAD_EXT = /\.(java|jsp|html?|css|scss|less|xml|sql|jsx?|mjs|cjs|tsx?|mts|cts|prisma|properties|ya?ml|json|zip)$/i
 const SKIP_FILE = /(\.min\.js|\.d\.ts|\.map|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/i
 const MAX_UPLOAD_FILES = 5000
 

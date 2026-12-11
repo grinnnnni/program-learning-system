@@ -50,7 +50,7 @@ def classify(files: list[SrcFile]) -> None:
             if re.search(r"from ['\"](express|@nestjs/|koa|fastify)|require\(['\"]express", f.content):
                 front = False
             f.layer = jsts.classify(f, front)
-        elif f.ext in ("jsp", "html", "htm"):
+        elif f.ext in ("jsp", "html", "htm", "css", "scss", "less"):
             f.layer = "VIEW"
         elif f.ext == "xml":
             f.layer = "MAPPER" if re.search(r"<mapper[\s>]", f.content) else "CONFIG"
