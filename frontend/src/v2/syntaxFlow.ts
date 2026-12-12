@@ -1071,7 +1071,7 @@ export function buildSyntaxFlow(file: SourceFile, fn: CodeSymbol, locals: CodeSy
   const top = isTopSymbol(fn)
   const startId = top
     ? B.add('start', `${file.name} 실행`, 1, 1, '파일을 불러올 때 위에서부터 차례로 실행')
-    : B.add('start', fnTitle(fn.name, squash(local?.params ?? fn.params ?? '', 30)), fn.start, fn.start, `${local ? '안쪽 함수' : fn.kind === 'component' ? '컴포넌트' : fn.kind === 'constructor' ? '생성자' : '함수'} 시작 · L${fn.start}`)
+    : B.add('start', fnTitle(fn.name), fn.start, fn.start, `${local ? '안쪽 함수' : fn.kind === 'component' ? '컴포넌트' : fn.kind === 'constructor' ? '생성자' : '함수'} 시작 · L${fn.start}`)
   B.endId = `n_end`
 
   const ex = B.seq(stmts, [{ from: startId }], { brk: null, cont: null, catches: null })
