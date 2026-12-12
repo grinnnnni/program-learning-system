@@ -355,6 +355,9 @@ function SyntaxScreen() {
                   ))}
                   {jumpTargets.length > 4 && <span className="small muted">외 {jumpTargets.length - 4}개 (③ 실행 순서 풀이에서)</span>}
                   <span style={{ flex: 1 }} />
+                  
+                </div>
+                <div className="syn-fnbar">
                   {bizFeatures.slice(0, 2).map((f) => (
                     <button key={f.id} className="btn small" onClick={() => toBiz(f.id)} title="이 함수가 포함된 업무를 업무 학습 화면에서 봅니다">업무 「{f.name}」에서 보기 →</button>
                   ))}

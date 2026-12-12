@@ -84,7 +84,6 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
         <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           <input type="checkbox" checked={hideDomain} onChange={(e) => setHideDomain(e.target.checked)} /> VO getter/setter 숨기기
         </label>
-        <span>조건 분기와 관계없이 소스 순서대로 모든 호출 경로를 표시합니다. 화살표를 누르면 호출 위치로 이동합니다.</span>
       </div>
       <div className="seq-wrap" ref={wrapRef}>
         <svg width={width} height={height} style={{ display: 'block', minWidth: width }}>

@@ -63,18 +63,6 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
           onEnter={enter} onGoTo={goTo} onPick={onPick} syntaxLink={mode !== 'full'} />
       ) : (
         <>
-          <div className="seq-legend">
-            {flow.generated
-              ? <span className="badge warn">자동 추정 초안 · 검토 필요</span>
-              : <span className="badge ok">학습용으로 작성된 업무 흐름</span>}
-            {hasBoth && (
-              <span className="chips">
-                <button className={`subtab ${!useAuto ? 'active' : ''}`} onClick={() => setUseAuto(false)}>작성된 흐름</button>
-                <button className={`subtab ${useAuto ? 'active' : ''}`} onClick={() => setUseAuto(true)}>코드에서 자동 추정</button>
-              </span>
-            )}
-            <span>노드를 누르면 연결된 코드(여러 파일)가 강조되고, 그 단계의 함수 흐름으로 들어갈 수 있습니다.</span>
-          </div>
           {bizTargets.length > 0 && <EnterBar targets={bizTargets} onEnter={enter} />}
           <div className="grow">
             <FlowCanvas
