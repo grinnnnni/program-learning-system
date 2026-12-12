@@ -42,7 +42,6 @@ export function PerspectiveBar({ view, onChange, compact }: { view: ViewId; onCh
       <div className="persp-q">
         <span className="badge gray"><NumIcon n={VIEW_GROUPS.indexOf(g) + 1} plain />{g.title.replace(/^[①②③④⑤]s*/, '')}</span>
         <b>{g.question}</b>
-        {!compact && <span>· 세 관점은 서로 다른 그림으로 표현하고, 선택한 코드와 요소만 관점 사이에서 이어집니다.</span>}
       </div>
     </>
   )

@@ -190,6 +190,13 @@ function SyntaxScreen() {
     setNodePick({ key: fnKey, id })
     st.pick({ ranges: [{ file: file.path, start: n.start, end: n.end }], symbolId: fn.id, label: n.label })
   }
+  // 흐름도의 빈 곳: 선택을 풀어 강조 없이 흐름 전체를 본다 (보던 함수는 그대로)
+  const onPaneClick = () => {
+    if (!file || !fn) return
+    setFnPick({ file: file.path, id: fn.id })
+    setNodePick(null)
+    st.clearSel()
+  }
   const chooseFn = (id: string) => {
     const f = byFnId.get(canon(id))
     if (!f || !file) return
@@ -354,7 +361,7 @@ function SyntaxScreen() {
                 </div>
                 <div className="grow">
                   {flow ? (
-                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} />
+                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} onPaneClick={onPaneClick} />
                   ) : (
                     <div className="empty">함수가 있는 파일(탐색기의 ● 표시)을 열면 그 함수의 실행 구조(조건 · 반복 · 예외 · 반환)를 순서도로 보여줍니다.<br />이 파일은 코드 라인을 눌러 문법 설명을 볼 수 있습니다.</div>
                   )}

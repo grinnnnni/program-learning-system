@@ -2,7 +2,6 @@
 // 업무 기능을 고르면 계층 구조(View → Controller → Service → Mapper → DB)가 표시되고,
 // 세 관점의 분석도(업무 흐름 / 실행 흐름 / 구조적 관계)로 바로 전환할 수 있다. 요소를 누르면 코드 3분할 화면으로 이동한다.
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import MaxPanel from '../../common/MaxPanel.tsx'
 import NumIcon from '../../common/NumIcon.tsx'
 import Arrow from '../../common/Arrow.tsx'
@@ -14,7 +13,7 @@ import type { ViewId } from '../concepts.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
 import type { PickTarget } from '../views/shared.ts'
 import { PROJECT_ONLY, useProjectFeature } from './useProject.ts'
-import { fileName } from '../views/shared.ts'
+import { fileName, selOverlaps } from '../views/shared.ts'
 
 const DIAGRAMS: { view: ViewId; k: string; color: string; title: string; desc: string }[] = [
   { view: 'project', k: '③ 구조적 관계', color: '#7c3aed', title: '프로젝트 전체 구조도', desc: '모든 파일과 파일 간 의존(주입·구현·매핑·요청)을 계층별로 탐색' },
@@ -30,7 +29,6 @@ export default function OverviewPage() {
 }
 
 function OverviewScreen() {
-  const navigate = useNavigate()
   const { project: p, feature: f } = useProjectFeature()
   // 메인화면은 자기 분석도 · 업무 기능을 따로 기억한다 (업무 학습에서 바꿔도 돌아오면 떠나기 전 그대로)
   const view = useV2((s) => s.ovView)
@@ -40,6 +38,7 @@ function OverviewScreen() {
   const ovFeatureId = useV2((s) => s.ovFeatureId)
   const setFeature = (id: string) => { useV2.setState({ ovFeatureId: id }); useV2.getState().setFeature(id) }
   const pick = useV2((s) => s.pick)
+  const sel = useV2((s) => s.sel)
   useEffect(() => {
     if (ovFeatureId && ovFeatureId !== featureId) useV2.getState().setFeature(ovFeatureId)
     // 어떤 길로 떠나든(요소 클릭 · 상단 탭 · 버튼) 떠날 때의 업무 기능을 기억한다
@@ -48,14 +47,17 @@ function OverviewScreen() {
 
   if (!p) return null
 
-  /** 메인화면에서 누른 요소 → 업무 학습에서 같은 분석도로 보며 그 코드를 연다 */
+  /** 메인화면에서 누른 요소: 화면은 옮기지 않고 선택만 해 둔다.
+   *  상단의 업무 학습 · 문법 학습 탭으로 가면 이 선택(코드 위치 · 분석도)이 그대로 열린다. */
   const onPick = (t: PickTarget, workView: ViewId = view) => {
     setView(workView)
     pick(t)
-    if (t.toSyntax) useV2.getState().carryNav()
-    navigate(t.toSyntax ? '/v2/syntax' : '/v2/workspace')
+    useV2.getState().carryNav() // 문법 학습 탭으로 가도 이 선택을 가져간다
   }
   const flow = f ? p.flows[f.id] : null
+  // 왼쪽에서 고른 카드 · 메서드(또는 오른쪽에서 고른 단계)에 해당하는 업무 단계는 회색으로 표시
+  const stepOn = (n: { id: string; ranges: { file: string; start: number; end: number }[] }) =>
+    sel.nodeId ? sel.nodeId === n.id : sel.ranges.length > 0 && n.ranges.some((r) => selOverlaps(sel, r))
 
   return (
     <div className="app">
@@ -102,7 +104,7 @@ function OverviewScreen() {
                           <div className="panel-head">{f.name} 업무 단계 {flow.generated ? <span className="badge warn">자동 추정</span> : <span className="badge ok">작성됨</span>}</div>
                           <div className="steps-list">
                             {flow.nodes.filter((n) => n.type !== 'END').map((n, i) => (
-                              <button key={n.id} className="step-row" onClick={() => onPick({ ranges: n.ranges, nodeId: n.id, label: n.label }, 'business')}>
+                              <button key={n.id} className={`step-row ${stepOn(n) ? 'on' : ''}`} onClick={() => onPick({ ranges: n.ranges, nodeId: n.id, label: n.label }, 'business')}>
                                 <span className="sn">{i + 1}</span>
                                 <span style={{ flex: 1 }}>
                                   {n.label}

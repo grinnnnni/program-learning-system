@@ -60,7 +60,7 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: mode === 'full' ? 520 : 0 }}>
       {cur ? (
         <FnDrill project={p} fn={cur} stack={stack} nodeId={drill.node} onNode={(id) => setDrill({ fid: f.id, stack, node: id, saved })}
-          onEnter={enter} onGoTo={goTo} onPick={onPick} />
+          onEnter={enter} onGoTo={goTo} onPick={onPick} syntaxLink={mode !== 'full'} />
       ) : (
         <>
           <div className="seq-legend">
@@ -87,6 +87,7 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
                 const n = flow.nodes.find((x) => x.id === id)!
                 onPick({ ranges: n.ranges, nodeId: n.id, label: n.label })
               }}
+              onPaneClick={() => useV2.getState().clearSel()}
             />
           </div>
           {selectedNode && (selectedNode.rule || selectedNode.description) && (
@@ -136,9 +137,10 @@ function EnterBar({ targets, onEnter }: { targets: CallTarget[]; onEnter: (s: Co
 /** 함수로 들어가기 직전의 화면 상태 */
 interface SavedView { sel: Selection; openFile: string | null; line: number; node: string | null }
 
-function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPick }: {
+function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPick, syntaxLink }: {
   project: Project; fn: CodeSymbol; stack: CodeSymbol[]; nodeId: string | null
-  onNode: (id: string) => void; onEnter: (s: CodeSymbol) => void; onGoTo: (depth: number) => void; onPick: ViewProps['onPick']
+  onNode: (id: string | null) => void; onEnter: (s: CodeSymbol) => void; onGoTo: (depth: number) => void; onPick: ViewProps['onPick']
+  /** 메인화면(full)에서는 다른 화면으로 가는 버튼을 숨긴다 */ syntaxLink: boolean
 }) {
   const file = p.files.find((x) => x.path === fn.file)
   const ff = useMemo(() => (file ? fileFunctions(p, file) : null), [p, file])
@@ -155,7 +157,7 @@ function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPic
         ))}
         <span className="small muted">· {fileName(fn.file)} L{fn.start}</span>
         <span style={{ flex: 1 }} />
-        <button className="btn small" onClick={() => onPick({ ranges: [{ file: fn.file, start: fn.start, end: fn.end }], symbolId: fn.id, label: fn.name, toSyntax: true })} title="문법 학습 화면에서 이 함수의 흐름 · 문법 설명 · 실행 순서 따라가기를 봅니다">문법 학습에서 자세히 →</button>
+        {syntaxLink && <button className="btn small" onClick={() => onPick({ ranges: [{ file: fn.file, start: fn.start, end: fn.end }], symbolId: fn.id, label: fn.name, toSyntax: true })} title="문법 학습 화면에서 이 함수의 흐름 · 문법 설명 · 실행 순서 따라가기를 봅니다">문법 학습에서 자세히 →</button>}
       </div>
       {targets.length > 0 ? <EnterBar targets={targets} onEnter={onEnter} /> : <div className="enter-bar small muted">단계를 누르면 코드가 강조되고, 그 단계에서 호출하는 함수가 있으면 더 들어갈 수 있습니다.</div>}
       <div className="grow">
@@ -166,7 +168,8 @@ function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPic
               if (!n) return
               onNode(id)
               onPick({ ranges: [{ file: fn.file, start: n.start, end: n.end }], symbolId: fn.id, label: n.label })
-            }} />
+            }}
+            onPaneClick={() => { onNode(null); useV2.getState().clearSel() }} />
         ) : <div className="empty">이 함수의 코드를 찾을 수 없습니다.</div>}
       </div>
     </>

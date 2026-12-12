@@ -1039,3 +1039,7 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 /* 문법 학습 화면의 ①②③④ 제목: 상단 「문법 학습」 탭과 같은 #3399ff (업무 학습 쪽 제목은 #0000cc 그대로) */
 .syntax-page .panel-head:has(> .num-ico) { color: #3399ff; }
 .syntax-page .panel-head .num-ico { background: #3399ff; }
+/* 메인화면: 왼쪽에서 고른 카드에 해당하는 업무 단계 (회색) */
+.step-row.on { background: #e5e7eb; }
+.step-row.on:hover { background: #dcdfe4; }
+.step-row.on .sn { background: #9ca3af; color: #fff; }

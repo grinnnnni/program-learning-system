@@ -79,10 +79,12 @@ interface Props {
   execId?: string | null
   dimOthers?: boolean
   onNodeClick?: (id: string) => void
+  /** 상자가 없는 빈 곳을 눌렀을 때 (흐름 전체 선택) */
+  onPaneClick?: () => void
   flowKey: string
 }
 
-export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers, onNodeClick, flowKey }: Props) {
+export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers, onNodeClick, onPaneClick, flowKey }: Props) {
   const positions = useMemo(() => {
     if (nodes.every((n) => n.x !== undefined && n.y !== undefined)) {
       return Object.fromEntries(nodes.map((n) => [n.id, { x: n.x!, y: n.y! }]))
@@ -168,6 +170,7 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
       nodesConnectable={false}
       nodesDraggable={false}
       onNodeClick={(_, n) => onNodeClick?.(n.id)}
+      onPaneClick={onPaneClick}
     >
       <Background gap={18} color="#e5e7eb" />
       <Controls showInteractive={false} />
