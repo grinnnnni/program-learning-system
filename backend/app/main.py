@@ -4,6 +4,7 @@
 문서: http://localhost:8000/docs
 """
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -17,6 +18,7 @@ from .config import settings
 from .db import engine, init_db
 
 logging.basicConfig(level=logging.INFO)
+mimetypes.add_type("font/woff2", ".woff2")  # 글꼴 파일을 올바른 형식으로 보낸다
 _state: dict = {}
 
 
@@ -62,6 +64,6 @@ if (_static / "index.html").is_file():
         target = (_static / full_path).resolve()
         if full_path and target.is_file() and target.is_relative_to(_static):
             # 해시가 붙은 빌드 파일은 오래 캐시
-            cache = "public, max-age=31536000, immutable" if full_path.startswith("assets/") else "no-cache"
+            cache = "public, max-age=31536000, immutable" if full_path.startswith("assets/") else "public, max-age=604800" if full_path.startswith("fonts/") else "no-cache"
             return FileResponse(target, headers={"Cache-Control": cache})
         return FileResponse(_static / "index.html", headers={"Cache-Control": "no-cache"})

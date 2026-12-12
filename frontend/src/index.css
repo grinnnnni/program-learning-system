@@ -1,3 +1,19 @@
+/* 본문 글꼴: 나눔스퀘어 네오 (굵기별 파일 · 쓰는 굵기만 내려받는다). 코드는 --mono 그대로
+   네이버 가변 글꼴(Variable)은 Chrome 글꼴 검사(OTS)를 통과하지 못해 굵기별 파일을 쓴다 */
+@font-face { font-family: 'NanumSquare Neo'; src: url('/fonts/NanumSquareNeo-aLt.woff2') format('woff2'); font-weight: 300; font-display: swap; }
+@font-face { font-family: 'NanumSquare Neo'; src: url('/fonts/NanumSquareNeo-bRg.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'NanumSquare Neo'; src: url('/fonts/NanumSquareNeo-cBd.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'NanumSquare Neo'; src: url('/fonts/NanumSquareNeo-dEb.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+@font-face { font-family: 'NanumSquare Neo'; src: url('/fonts/NanumSquareNeo-eHv.woff2') format('woff2'); font-weight: 900; font-display: swap; }
+
+/* 에스코어 드림: 관점 탭(업무 · 실행 · 구조)과 함수 흐름도에만 쓴다. 글꼴 파일은 눈누(jsDelivr) CDN에서 불러온다 */
+@font-face { font-family: 'S-Core Dream'; src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-3Light.woff') format('woff'); font-weight: 300; font-display: swap; }
+@font-face { font-family: 'S-Core Dream'; src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-4Regular.woff') format('woff'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'S-Core Dream'; src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-5Medium.woff') format('woff'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'S-Core Dream'; src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-6Bold.woff') format('woff'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'S-Core Dream'; src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-7ExtraBold.woff') format('woff'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'S-Core Dream'; src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-8Heavy.woff') format('woff'); font-weight: 800; font-display: swap; }
+
 :root {
   --bg: #f5f6f8;
   --panel: #ffffff;
@@ -17,7 +33,8 @@
   --warn: #a16207;
   --warn-bg: #fdf6e3;
   --mono: 'JetBrains Mono', 'D2Coding', Consolas, monospace;
-  font-family: 'Pretendard', 'Malgun Gothic', -apple-system, 'Segoe UI', sans-serif;
+  --sans: 'NanumSquare Neo', 'Malgun Gothic', -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--sans);
   color: var(--text);
   background: var(--bg);
   font-size: 14px;
@@ -442,8 +459,8 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
   color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .vtab:hover { color: var(--text); background: #f6f7f9; }
 .vtab.active { font-weight: 800; }
-.vtab.syntax.active { color: #b45309; border-bottom-color: #d97706; }
-.vtab.biz.active { color: var(--v2); border-bottom-color: var(--v2); }
+.vtab.syntax.active { color: #3399ff; border-bottom-color: #3399ff; }
+.vtab.biz.active { color: #3399ff; border-bottom-color: #3399ff; }
 .vtip {
   position: absolute; top: calc(100% + 6px); left: 50%; transform: translate(-50%, -4px);
   padding: 6px 10px; border-radius: 7px; background: #1f2430; color: #fff; font-size: 12px; font-weight: 500;
@@ -955,3 +972,46 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 /* 패널 제목은 한 줄로(줄바꿈 없음), 옆의 설명(hint)만 여러 줄로 넘어갈 수 있다 */
 .panel-head { white-space: nowrap; }
 .panel-head .hint { white-space: normal; min-width: 0; flex: 1 1 auto; }
+
+/* 관점 탭 색 (업무 #ff9933 · 실행 #99ccff · 구조 #cc99ff): 숫자 아이콘 · 이름 · 선택 밑줄은 기본색, 칸 배경 · 테두리는 같은 계열의 연한 색, 버튼 글씨는 같은 계열의 진한 색 */
+.persp-bar .persp.p1 { --pc: #ff9933; --pt: #b85c00; background: #fff4e8; border-color: #ffd4a8; }
+.persp-bar .persp.p2 { --pc: #99ccff; --pt: #2f6fb0; background: #eef6ff; border-color: #c9e3ff; }
+.persp-bar .persp.p3 { --pc: #cc99ff; --pt: #7a3fc4; background: #f7f0ff; border-color: #e3ccff; }
+.persp.p1 .ptitle .num-ico { background: #ff9933; }
+.persp.p2 .ptitle .num-ico { background: #99ccff; }
+.persp.p3 .ptitle .num-ico { background: #cc99ff; }
+.persp-bar .persp.p1 .ptitle { color: #ff9933; }
+.persp-bar .persp.p2 .ptitle { color: #6699ff; }
+.persp-bar .persp.p3 .ptitle { color: #cc99ff; }
+.persp-bar .persp .pbtn.active { border-bottom-color: var(--pc); }
+.persp-bar .persp.p1 .pbtn:hover:not(.active) { border-bottom-color: #ffd4a8; }
+.persp-bar .persp.p2 .pbtn:hover:not(.active) { border-bottom-color: #c9e3ff; }
+.persp-bar .persp.p3 .pbtn:hover:not(.active) { border-bottom-color: #e3ccff; }
+/* 메인화면(업무 구조)의 관점 탭은 남색으로 통일 (위의 관점별 색을 쓰지 않는다) */
+.ov-main .persp-bar .persp.p1 .ptitle, .ov-main .persp-bar .persp.p2 .ptitle, .ov-main .persp-bar .persp.p3 .ptitle { color: var(--navy); }
+.ov-main .persp-bar .persp.p1 .ptitle .num-ico, .ov-main .persp-bar .persp.p2 .ptitle .num-ico, .ov-main .persp-bar .persp.p3 .ptitle .num-ico { background: var(--navy); }
+.ov-main .persp-bar .persp.p1 .pbtn:hover:not(.active), .ov-main .persp-bar .persp.p2 .pbtn:hover:not(.active), .ov-main .persp-bar .persp.p3 .pbtn:hover:not(.active) { border-bottom-color: var(--navy-border); }
+/* 문법 학습 강조색 #3399ff: 따라가기 버튼 · 선택한 줄 버튼(L25 등) */
+.sim.walker .btn.primary { background: #3399ff; border-color: #3399ff; color: #fff; }
+.sim.walker .btn.primary:hover:not(:disabled) { background: #1f86f0; border-color: #1f86f0; }
+.syn-cat .chip.on { background: #3399ff; border-color: #3399ff; color: #fff; }
+.syn-fnbar .btn.primary { background: #3399ff; border-color: #3399ff; color: #fff; }
+.syn-fnbar .btn.primary:hover:not(:disabled) { background: #1f86f0; border-color: #1f86f0; }
+/* 업무 학습: 「↘ 함수() 흐름으로 들어가기」 버튼도 #3399ff */
+.enter-bar .btn.primary { background: #3399ff; border-color: #3399ff; color: #fff; }
+.enter-bar .btn.primary:hover:not(:disabled) { background: #1f86f0; border-color: #1f86f0; }
+/* 업무 계층 바: 선택된 계층 버튼의 테두리는 그 계층 색 계열 (--lc = LAYER_INFO.dark) */
+.ws-layers .lp.active { box-shadow: 0 0 0 2px var(--lc, rgba(245, 180, 0, .7)); }
+/* Project Explorer는 나눔스퀘어 네오를 쓰지 않고 원래 글꼴 그대로 (탐색기 · 숨김 막대 · 모바일 서랍) */
+.explorer, .explorer *, .exp-rail, .exp-rail * { font-family: 'Pretendard', 'Malgun Gothic', -apple-system, 'Segoe UI', sans-serif; }
+/* 관점 탭(업무 · 실행 · 구조) · 메인화면 업무 단계 목록: 에스코어 드림 (함수 흐름도 내용은 업무 흐름도와 같은 기본 글꼴) (안의 코드 표시는 --mono 그대로) */
+.persp-bar, .persp-q, .steps-panel { font-family: 'S-Core Dream', var(--sans); }
+/* 코드 넣기: 지원 범위 설명 접기 · 펼치기 */
+.scope-fold summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); list-style: none; user-select: none; }
+.scope-fold summary::-webkit-details-marker { display: none; }
+.scope-fold summary::before { content: '▸'; font-size: 11px; transition: transform .15s; }
+.scope-fold[open] summary::before { transform: rotate(90deg); }
+.scope-fold summary:hover { color: var(--text); }
+.scope-fold .scope-body { margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--border-strong); background: #fafbfc; border-radius: 0 8px 8px 0; line-height: 1.6; }
+/* 패널 제목줄(① 소스코드 · ③ 문법 설명 · 코드 설명 등)은 ② 함수 흐름도와 같은 에스코어 드림. Project Explorer 제목은 제외 */
+.panel-head:not(.exp-head) { font-family: 'S-Core Dream', var(--sans); }

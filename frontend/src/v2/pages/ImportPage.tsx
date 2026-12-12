@@ -189,10 +189,13 @@ export default function ImportPage() {
       <div className="import-scroll" style={{ flex: 1, overflow: 'auto' }}>
         <div className="import">
           <h1>프로젝트를 통째로 넣으면 업무 구조부터 보여드립니다</h1>
-          <div className="muted">
-            <b>Spring MVC · JSP · MyBatis · JPA</b> 와 <b>React · TypeScript · Node.js(Express · NestJS · Next.js API) · Prisma</b> 프로젝트를 분석해
-            화면 → API 요청 → 서버 라우트 → 서비스 → 데이터 접근 → DB 로 이어지는 업무 흐름을 찾습니다.
-          </div>
+          <details className="scope-fold muted">
+            <summary>분석할 수 있는 프로젝트 · 찾는 흐름 보기</summary>
+            <div className="scope-body">
+              <b>Spring MVC · JSP · MyBatis · JPA</b> 와 <b>React · TypeScript · Node.js(Express · NestJS · Next.js API) · Prisma</b> 프로젝트를 분석해
+              <br /> 화면 → API 요청 → 서버 라우트 → 서비스 → 데이터 접근 → DB 로 이어지는 업무 흐름을 찾습니다.
+            </div>
+          </details>
 
           <div className={`engine ${online ? 'on' : health === 'checking' ? '' : 'off'}`}>
             {health === 'checking' ? '분석 서버 확인 중…'

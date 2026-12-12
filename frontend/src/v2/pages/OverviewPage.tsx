@@ -98,7 +98,7 @@ function OverviewScreen() {
                     <ViewHost view="arch" project={p} feature={f} mode="full" onPick={onPick} />
                     <div className="goto-grid">
                       {flow && (
-                        <div className="panel">
+                        <div className="panel steps-panel">
                           <div className="panel-head">{f.name} 업무 단계 {flow.generated ? <span className="badge warn">자동 추정</span> : <span className="badge ok">작성됨</span>}</div>
                           <div className="steps-list">
                             {flow.nodes.filter((n) => n.type !== 'END').map((n, i) => (

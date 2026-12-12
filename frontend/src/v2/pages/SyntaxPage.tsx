@@ -331,7 +331,7 @@ function SyntaxScreen() {
                 </div>
               </MaxPanel>
 
-              <MaxPanel title="② 함수 흐름도" className="panel col">
+              <MaxPanel title="② 함수 흐름도" className="panel col fn-flow">
                 <div className="panel-head"><NumIcon n={2} />함수 흐름도 <span className="hint">단계를 누르면 해당 코드가 강조됩니다</span></div>
                 <div className="syn-fnbar">
                   {fnOptions.length > 0 ? (
@@ -476,7 +476,7 @@ function Walker({ flow, byId, path, onPath, onNode, callees, onEnter, stack, fnN
   const start = flow.nodes.find((n) => n.kind === 'start')
   if (!path) {
     return (
-      <div className="sim">
+      <div className="sim walker">
         <div className="muted small">
           값을 계산하지 않고 <b>실행 순서</b>만 따라갑니다. 조건(◇)과 반복에서는 TRUE / FALSE를 직접 골라 어떤 경로로 실행되는지 확인하세요.
           코드의 현재 줄(초록)과 흐름도의 현재 단계가 함께 움직입니다.
@@ -493,7 +493,7 @@ function Walker({ flow, byId, path, onPath, onNode, callees, onEnter, stack, fnN
   const calls = cur.kind === 'define' ? [] : callees(cur)
   const caller = stack[stack.length - 1]
   return (
-    <div className="sim">
+    <div className="sim walker">
       {stack.length > 0 && (
         <div className="walk-stack small">
           호출 스택: {stack.map((n, i) => <span key={i}>{n} › </span>)}<b>{fnName}</b>
