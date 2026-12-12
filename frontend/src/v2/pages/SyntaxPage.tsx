@@ -283,7 +283,7 @@ function SyntaxScreen() {
   }
 
   return (
-    <div className="app">
+    <div className="app syntax-page">
       <Topbar tab="syntax" right={<>
         <Link className="btn small back-link" to="/v2/overview" aria-label="메인화면으로 이동" {...homeTip.handlers}><HomeIcon />메인화면</Link>
         {homeTip.tip}

@@ -7,16 +7,18 @@ export type Layer = 'VIEW' | 'CLIENT' | 'CONTROLLER' | 'SERVICE' | 'MAPPER' | 'D
 export const MAIN_LAYERS: Layer[] = ['VIEW', 'CLIENT', 'CONTROLLER', 'SERVICE', 'MAPPER', 'DATABASE']
 export const LAYER_ORDER: Layer[] = ['VIEW', 'CLIENT', 'CONTROLLER', 'SERVICE', 'MAPPER', 'DATABASE', 'DOMAIN', 'CONFIG', 'OTHER']
 
-export const LAYER_INFO: Record<Layer, { title: string; desc: string; icon: string; color: string; bg: string; dark: string }> = {
-  VIEW: { title: 'View', desc: '화면 / 사용자 입력', icon: '🖥', color: '#2f5ec0', bg: '#e8f0fe', dark: '#3b6fd8' },
-  CLIENT: { title: 'API Client', desc: '서버 요청 전송 (fetch / axios)', icon: '📡', color: '#0e7490', bg: '#e0f4f8', dark: '#0891b2' },
-  CONTROLLER: { title: 'Controller', desc: '요청 수신 및 응답 처리', icon: '🔀', color: '#4338ca', bg: '#eceafe', dark: '#6d5ce8' },
-  SERVICE: { title: 'Service', desc: '업무 규칙 및 처리 순서', icon: '⚙', color: '#15803d', bg: '#e3f5ec', dark: '#22a05a' },
-  MAPPER: { title: 'Mapper / DAO', desc: 'SQL · ORM 데이터 접근 요청', icon: '🗂', color: '#7e22ce', bg: '#f3e8fd', dark: '#9b4fd6' },
-  DATABASE: { title: 'Database', desc: '테이블에 데이터 저장/조회', icon: '🛢', color: '#a16207', bg: '#fdf3e2', dark: '#d08a12' },
-  DOMAIN: { title: 'Domain / VO', desc: '데이터를 담는 객체', icon: '📦', color: '#475569', bg: '#eef1f5', dark: '#64748b' },
-  CONFIG: { title: 'Config', desc: '설정 / Bean 등록', icon: '🔧', color: '#0f766e', bg: '#e0f5f3', dark: '#14a39a' },
-  OTHER: { title: 'Other', desc: '기타', icon: '📄', color: '#475569', bg: '#f1f3f6', dark: '#7b8494' },
+// 계층 색: bg = 배경, color = 글씨, dark = 선 · 테두리 · 아이콘
+// View #66ccff 계열 · Controller #cc33ff 계열 · Service #3333ff 계열 · Mapper #ff6633 계열 · Database #99ccff 계열
+export const LAYER_INFO: Record<Layer, { title: string; desc: string; icon: string; color: string; bg: string; dark: string; /** 선택 강조용 형광색: 같은 계열의 연하고 쨍한 색 */ neon: string }> = {
+  VIEW: { title: 'View', desc: '화면 / 사용자 입력', icon: '🖥', color: '#0b6e9e', bg: '#e0f5ff', dark: '#66ccff', neon: '#6ff3ff' },
+  CLIENT: { title: 'API Client', desc: '서버 요청 전송 (fetch / axios)', icon: '📡', color: '#0e7490', bg: '#e0f4f8', dark: '#0891b2', neon: '#5cffd6' },
+  CONTROLLER: { title: 'Controller', desc: '요청 수신 및 응답 처리', icon: '🔀', color: '#8a00b8', bg: '#f6e0ff', dark: '#cc33ff', neon: '#e47dff' },
+  SERVICE: { title: 'Service', desc: '업무 규칙 및 처리 순서', icon: '⚙', color: '#1f1fb8', bg: '#e3e3ff', dark: '#3333ff', neon: '#8a8aff' },
+  MAPPER: { title: 'Mapper / DAO', desc: 'SQL · ORM 데이터 접근 요청', icon: '🗂', color: '#b83a0f', bg: '#ffe8de', dark: '#ff6633', neon: '#ff9a5c' },
+  DATABASE: { title: 'Database', desc: '테이블에 데이터 저장/조회', icon: '🛢', color: '#1d5f9e', bg: '#e3f1ff', dark: '#99ccff', neon: '#7dd8ff' },
+  DOMAIN: { title: 'Domain / VO', desc: '데이터를 담는 객체', icon: '📦', color: '#475569', bg: '#eef1f5', dark: '#64748b', neon: '#a9b6ff' },
+  CONFIG: { title: 'Config', desc: '설정 / Bean 등록', icon: '🔧', color: '#0f766e', bg: '#e0f5f3', dark: '#14a39a', neon: '#5cffc4' },
+  OTHER: { title: 'Other', desc: '기타', icon: '📄', color: '#475569', bg: '#f1f3f6', dark: '#7b8494', neon: '#c9d4e6' },
 }
 
 export interface SourceFile {

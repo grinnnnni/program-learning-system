@@ -112,7 +112,7 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
           )}
           {links && links.callees.length > 0 && (
             <div>
-              <h5>이 줄에서 호출 <Arrow /> 이동</h5>
+              <h5>이 줄에서 호출 <Arrow /></h5>
               <div className="chips">{links.callees.map((c, i) => (
                 <button key={i} className="chip" onClick={() => pick({ ranges: [{ file: c.target.file, start: c.target.start, end: c.target.end }], symbolId: c.target.id })}>
                   <Arrow /> {c.target.kind === 'sql' ? `SQL ${c.target.name}` : c.target.kind === 'table' ? `테이블 ${c.target.name}`
@@ -141,7 +141,7 @@ export default function DetailPanel({ project: p, feature: f }: { project: Proje
           )}
           {links?.symbol && links.callers.length > 0 && (
             <div>
-              <h5>{links.symbol.name}() 을(를) 호출하는 곳 <Arrow dir="left" /> 이동</h5>
+              <h5>{links.symbol.name}() 을(를) 호출하는 곳 <Arrow dir="left" /></h5>
               <div className="chips">{links.callers.map((c, i) => (
                 <button key={i} className="chip" onClick={() => pick({ ranges: [r1(c.source.file, c.call.line)], symbolId: c.source.id })}>
                   <Arrow dir="left" /> {c.source.kind === 'jsfunction' ? `${c.source.name}()` : c.source.id.split('#').pop()} <span className="muted">{fileName(c.source.file)}:{c.call.line}</span>

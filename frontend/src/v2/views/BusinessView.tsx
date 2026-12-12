@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { scenariosOf } from '../autoScenario.ts'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
 import Arrow from '../../common/Arrow.tsx'
-import { useV2 } from '../store.ts'
+import { useV2, type Selection } from '../store.ts'
 import { callsIn, fileFunctions, flowable, innermostFn, stepTargets, type CallTarget } from '../fnIndex.ts'
 import { buildSyntaxFlow, fnTitle, isLocalSymbol } from '../syntaxFlow.ts'
 import type { CodeSymbol, Project } from '../types.ts'
@@ -19,9 +19,11 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
   const hasBoth = authored && auto && !authored.generated
   const [useAuto, setUseAuto] = useState(false)
   const flow = hasBoth && useAuto ? auto : authored ?? auto
-  // 들어간 함수들 (업무 기능이 바뀌면 처음으로)
-  const [drill, setDrill] = useState<{ fid: string; stack: CodeSymbol[]; node: string | null }>({ fid: '', stack: [], node: null })
+  // 들어간 함수들 (업무 기능이 바뀌면 처음으로).
+  // saved[i]: i번째 함수로 들어가기 직전의 화면 상태 — 「뒤로」 · 경로를 누르면 그대로 되살린다
+  const [drill, setDrill] = useState<{ fid: string; stack: CodeSymbol[]; node: string | null; saved: SavedView[] }>({ fid: '', stack: [], node: null, saved: [] })
   const stack = drill.fid === f.id ? drill.stack : []
+  const saved = drill.fid === f.id ? drill.saved : []
 
   const active = useMemo(() => {
     if (sel.nodeId && flow.nodes.some((n) => n.id === sel.nodeId)) return new Set([sel.nodeId])
@@ -40,21 +42,24 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
   const bizTargets = useMemo(() => (selectedNode ? bizStepTargets(p, selectedNode.ranges) : []), [p, selectedNode])
 
   const enter = (s: CodeSymbol) => {
-    setDrill({ fid: f.id, stack: [...stack, s], node: null })
+    const st = useV2.getState()
+    const here: SavedView = { sel: st.sel, openFile: st.openFile, line: st.reveal?.line ?? st.sel.line?.line ?? 1, node: stack.length ? drill.node : null }
+    setDrill({ fid: f.id, stack: [...stack, s], node: null, saved: [...saved, here] })
     onPick({ ranges: [{ file: s.file, start: s.start, end: s.end }], symbolId: s.id, label: s.name })
   }
   const goTo = (depth: number) => {
-    const next = stack.slice(0, depth)
-    setDrill({ fid: f.id, stack: next, node: null })
-    const s = next[next.length - 1]
-    if (s) onPick({ ranges: [{ file: s.file, start: s.start, end: s.end }], symbolId: s.id, label: s.name })
+    if (depth >= stack.length) return
+    const back = saved[depth]
+    setDrill({ fid: f.id, stack: stack.slice(0, depth), node: back?.node ?? null, saved: saved.slice(0, depth) })
+    // 들어가기 전에 보던 그대로: 선택한 단계 · 열린 파일 · 코드 위치
+    if (back) useV2.setState({ sel: back.sel, openFile: back.openFile, reveal: back.openFile ? { line: back.line, key: Date.now() } : null })
   }
 
   const cur = stack[stack.length - 1]
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: mode === 'full' ? 520 : 0 }}>
       {cur ? (
-        <FnDrill project={p} fn={cur} stack={stack} nodeId={drill.node} onNode={(id) => setDrill({ fid: f.id, stack, node: id })}
+        <FnDrill project={p} fn={cur} stack={stack} nodeId={drill.node} onNode={(id) => setDrill({ fid: f.id, stack, node: id, saved })}
           onEnter={enter} onGoTo={goTo} onPick={onPick} />
       ) : (
         <>
@@ -118,8 +123,8 @@ function EnterBar({ targets, onEnter }: { targets: CallTarget[]; onEnter: (s: Co
   return (
     <div className="enter-bar">
       {targets.slice(0, 5).map(({ sym }) => (
-        <button key={sym.id} className="btn small primary" onClick={() => onEnter(sym)} title={`${sym.file}:${sym.start} — 이 함수의 실행 구조(조건 · 반복 · 호출)를 흐름도로 봅니다`}>
-          ↘ {fnLabel(sym)} 흐름으로 들어가기 <span className="small">· {fileName(sym.file)}</span>
+        <button key={sym.id} className="btn small primary" onClick={() => onEnter(sym)} title={fileName(sym.file)}>
+          ↘ {fnLabel(sym)} 흐름으로 들어가기
         </button>
       ))}
       {targets.length > 5 && <span className="small muted">외 {targets.length - 5}개</span>}
@@ -128,6 +133,9 @@ function EnterBar({ targets, onEnter }: { targets: CallTarget[]; onEnter: (s: Co
 }
 
 /** 업무 흐름에서 들어간 함수의 흐름도 */
+/** 함수로 들어가기 직전의 화면 상태 */
+interface SavedView { sel: Selection; openFile: string | null; line: number; node: string | null }
+
 function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPick }: {
   project: Project; fn: CodeSymbol; stack: CodeSymbol[]; nodeId: string | null
   onNode: (id: string) => void; onEnter: (s: CodeSymbol) => void; onGoTo: (depth: number) => void; onPick: ViewProps['onPick']

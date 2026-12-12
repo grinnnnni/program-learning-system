@@ -1,5 +1,5 @@
 // Architecture Visualizer: 하나의 업무가 View → Controller → Service → Mapper → DB 계층을 어떻게 지나는지 (구조적 관계)
-import { Fragment, useMemo } from 'react'
+import { Fragment, useMemo, type CSSProperties } from 'react'
 import Arrow from '../../common/Arrow.tsx'
 import LayerIcon from '../components/LayerIcon.tsx'
 import { useV2 } from '../store.ts'
@@ -66,7 +66,7 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
               role="button"
               tabIndex={0}
               className={`layer-card ${active ? 'active' : ''}`}
-              style={{ background: info.bg, cursor: 'pointer' }}
+              style={{ background: info.bg, cursor: 'pointer', '--neon': info.neon } as CSSProperties}
               title="누르면 이 단계의 코드를 강조합니다"
               onClick={() => onPick({ ranges: rangesOf(syms), symbolId: syms[0]?.id, label: `${info.title} 계층` })}
             >
