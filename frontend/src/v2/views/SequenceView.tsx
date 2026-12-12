@@ -31,10 +31,13 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
   const cx = (key: string) => pad + seq.participants.findIndex((x) => x.key === key) * colW + colW / 2
   const rowY = (i: number) => topY + i * rowH + rowH / 2
 
+  const symById = useMemo(() => new Map(p.symbols.map((x) => [x.id, x])), [p])
   const isSel = (i: number) => {
     const m = seq.messages[i]
     if (m.kind === 'return') return false
     if (sel.symbolId && m.symbolId === sel.symbolId && !sel.line) return true
+    // 위쪽 참여자 상자(클래스 · 인터페이스)를 누르면 그 상자로 들어가는 호출을 강조 (Mapper 인터페이스 포함)
+    if (sel.symbolId && !sel.line && m.symbolId && symById.get(m.symbolId)?.owner === sel.symbolId) return true
     return sel.ranges.length > 0 && selOverlaps(sel, m.range)
   }
   // 호출 메시지에만 순번을 붙인다
@@ -47,9 +50,12 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
     const info = LAYER_INFO[pt.layer]
     const x = cx(pt.key) - (colW - 18) / 2
     return (
-      <g key={pt.key + y} style={{ cursor: pt.symbolId ? 'pointer' : 'default' }} onClick={() => {
+      <g key={pt.key + y} style={{ cursor: 'pointer' }} onClick={() => {
         const s = p.symbols.find((x2) => x2.id === pt.symbolId)
-        if (s?.file) onPick({ ranges: [{ file: s.file, start: s.start, end: s.kind === 'file' ? s.start : s.end }], symbolId: s.id, label: pt.name })
+        if (s?.file) { onPick({ ranges: [{ file: s.file, start: s.start, end: s.kind === 'file' ? s.start : s.end }], symbolId: s.id, label: pt.name }); return }
+        // 클래스가 없는 상자(Database · 외부 API · Client): 그 상자로 들어가는 호출(SQL 등)을 강조
+        const ranges = seq.messages.filter((m) => m.to === pt.key && m.kind !== 'return' && m.range.file).map((m) => m.range)
+        if (ranges.length) onPick({ ranges, label: pt.title })
       }}>
         <rect x={x} y={y} width={colW - 18} height={headH - 8} rx={7} fill={info.bg} stroke={info.dark} strokeWidth={1.4} />
         <text x={cx(pt.key)} y={y + 18} textAnchor="middle" fontSize={12.5} fontWeight={700} fill={info.color}>{pt.title}</text>
@@ -84,8 +90,8 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
         <svg width={width} height={height} style={{ display: 'block', minWidth: width }}>
           <defs>
             <marker id="arr-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2430" /></marker>
-            <marker id="arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c" /></marker>
-            <marker id="arr-exec" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a" /></marker>
+            <marker id="arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c" /></marker>
+            <marker id="arr-exec" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a" /></marker>
             <marker id="arr-ret" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10" fill="none" stroke="#6b7280" strokeWidth="1.5" /></marker>
           </defs>
           {seq.participants.map((pt) => (
@@ -102,7 +108,7 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
             const exec = execSym && m.symbolId === execSym && m.kind !== 'return'
             const no = callNos[i]
             const cls = `seq-msg ${selected ? 'sel' : ''} ${exec ? 'exec' : ''} ${anyHl && !selected && !exec ? 'dim' : ''}`
-            const hc = exec ? '#16a34a' : selected ? '#ea580c' : null
+            const hc = exec ? '#16a34a' : selected ? '#ea580c' : null // 강조 선 색 (글씨는 항상 검은색)
             const marker = exec ? 'url(#arr-exec)' : selected ? 'url(#arr-sel)' : m.kind === 'return' ? 'url(#arr-ret)' : 'url(#arr-call)'
             const pick = () => onPick({ ranges: [m.range], symbolId: m.symbolId ?? null, label: m.label, focus: m.range })
             if (m.kind === 'self') {
@@ -110,7 +116,7 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
                 <g key={m.id} className={cls} onClick={pick}>
                   <rect className="seq-hit" x={0} y={y - rowH / 2} width={width} height={rowH} fill="transparent" />
                   <path d={`M${x1 + 5},${y - 8} H${x1 + 42} V${y + 8} H${x1 + 12}`} fill="none" stroke={hc ?? '#1f2430'} strokeWidth={hc ? 3 : 1.4} markerEnd={marker} />
-                  <text x={x1 + 48} y={y + 3} fontSize={hc ? 12.5 : 11.5} fontWeight={hc ? 700 : 400} fontFamily="var(--mono)" fill={hc ?? '#1f2430'}>{no}. {m.label}</text>
+                  <text x={x1 + 48} y={y + 3} fontSize={hc ? 12.5 : 11.5} fontWeight={hc ? 700 : 400} fontFamily="var(--mono)" fill="#1f2430">{no}. {m.label}</text>
                 </g>
               )
             }
@@ -119,7 +125,7 @@ export default function SequenceView({ project: p, feature: f, onPick, mode }: V
               <g key={m.id} className={cls} onClick={pick}>
                 <rect className="seq-hit" x={0} y={y - rowH / 2} width={width} height={rowH} fill="transparent" />
                 <line x1={x1 + dir * 6} x2={x2 - dir * 7} y1={y} y2={y} stroke={hc ?? (m.kind === 'return' ? '#6b7280' : '#1f2430')} strokeWidth={hc ? 3 : 1.4} strokeDasharray={m.kind === 'return' ? '5 4' : undefined} markerEnd={marker} />
-                <text x={(x1 + x2) / 2} y={y - 6} textAnchor="middle" fontSize={hc ? 12.5 : 11.5} fontWeight={hc ? 700 : 400} fontFamily={m.kind === 'return' ? undefined : 'var(--mono)'} fill={hc ?? (m.kind === 'return' ? '#6b7280' : '#1f2430')}>
+                <text x={(x1 + x2) / 2} y={y - 6} textAnchor="middle" fontSize={hc ? 12.5 : 11.5} fontWeight={hc ? 700 : 400} fontFamily={m.kind === 'return' ? undefined : 'var(--mono)'} fill={hc ? '#1f2430' : m.kind === 'return' ? '#6b7280' : '#1f2430'}>
                   {no ? `${no}. ` : ''}{m.label}
                 </text>
               </g>
