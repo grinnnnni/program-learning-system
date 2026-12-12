@@ -199,7 +199,12 @@ export default function ImportPage() {
 
           <div className={`engine ${online ? 'on' : health === 'checking' ? '' : 'off'}`}>
             {health === 'checking' ? '분석 서버 확인 중…'
-              : online ? <>● 분석 서버 연결됨 — Tree-sitter AST 분석 ({(health as Health).parsers.join(', ')}) · 저장소 {(health as Health).database}</>
+              : online ? (
+                <details className="engine-fold">
+                  <summary>● 분석 서버 연결됨</summary>
+                  <span className="engine-detail">Tree-sitter AST 분석 ({(health as Health).parsers.join(', ')}) · 저장소 {(health as Health).database}</span>
+                </details>
+              )
                 : <>○ 분석 서버(FastAPI)에 연결할 수 없습니다 — 브라우저 규칙 분석으로 동작합니다 (Spring MVC 중심, React/Node 분석과 GitHub·ZIP 불가). <button className="btn small" onClick={() => void refresh()}>다시 확인</button></>}
           </div>
 

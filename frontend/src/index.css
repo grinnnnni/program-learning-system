@@ -1049,3 +1049,9 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .scope-fold.small summary { font-size: 12px; }
 .privacy-list { margin: 0; padding-left: 18px; }
 .privacy-list li { margin: 2px 0; }
+/* 분석 서버 상태: 「● 분석 서버 연결됨」만 보이고, 분석 방식 · 저장소는 접었다 펼친다 */
+.engine-fold summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
+.engine-fold summary::-webkit-details-marker { display: none; }
+.engine-fold summary::after { content: '▸'; font-size: 11px; opacity: .7; transition: transform .15s; }
+.engine-fold[open] summary::after { transform: rotate(90deg); }
+.engine-fold .engine-detail { display: block; margin-top: 4px; padding-left: 14px; font-size: 12.5px; opacity: .9; }
