@@ -1,6 +1,6 @@
 // 문법 학습 화면: 업무 학습과 같은 프로젝트 트리에서 함수 하나를 골라
 // ① 코드 ↔ ② 함수 흐름도(제어 구조) ↔ ③ 문법 설명 ↔ ④ 실행 순서 따라가기(모의)를 서로 연결한다.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
@@ -17,7 +17,8 @@ import { useMobile } from '../../common/useMobile.ts'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { useV2 } from '../store.ts'
 import ModeGate from '../components/ModeGate.tsx'
-import { KIND_DOC, syntaxAt, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
+import { KIND_DOC, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
+import { libUsage } from '../libCatalog.ts'
 import { evalOrder, meaningOf } from '../stmtMeaning.ts'
 import { callsIn as callsInRange, fileFunctions, stepTargets, type CallTarget, type FileFns } from '../fnIndex.ts'
 import { buildSyntaxFlow, fnTitle, FN_KINDS, isCssFile, isLocalSymbol, isTopSymbol, localBase, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
@@ -144,7 +145,9 @@ function SyntaxScreen() {
     return hs
   }, [file, node, sel.ranges, execNode])
 
-  const usage = useMemo(() => (file ? syntaxUsage(file) : []), [file])
+  // 언어 문법 + 이 파일이 쓰는 외부 라이브러리 · API (import로 찾음)
+  const usage = useMemo(() => (file ? [...syntaxUsage(file), ...libUsage(file, p ?? null)] : []), [file, p])
+  const docsAt = (line: number) => usage.filter((u) => u.lines.includes(line)).map((u) => u.doc)
   // 선택한 코드 줄 · 흐름도 단계에 쓰인 문법 → ③ 목록에서 강조하고 펼친다
   const activeDocs = useMemo(() => {
     if (!file) return [] as string[]
@@ -152,10 +155,10 @@ function SyntaxScreen() {
     if (node) {
       const k = KIND_DOC[node.kind]
       if (k) ids.add(k)
-      for (let l = node.start; l <= Math.min(node.end, node.start + 2); l++) syntaxAt(file, l).forEach((d) => ids.add(d.id))
-    } else if (selLine) syntaxAt(file, selLine).forEach((d) => ids.add(d.id))
+      for (let l = node.start; l <= Math.min(node.end, node.start + 2); l++) docsAt(l).forEach((d) => ids.add(d.id))
+    } else if (selLine) docsAt(selLine).forEach((d) => ids.add(d.id))
     return [...ids].filter((id) => usage.some((u) => u.doc.id === id))
-  }, [file, node, selLine, usage])
+  }, [file, node, selLine, usage]) // eslint-disable-line react-hooks/exhaustive-deps
   const bizFeatures = useMemo(() => (p && fn ? p.features.filter((f) => f.chain.includes(fn.id)) : []), [p, fn])
 
   if (!p) return null
@@ -379,7 +382,7 @@ function SyntaxScreen() {
                 </div>
                 <div className="explain grow" style={{ overflow: 'auto' }}>
                   {orderNode && <OrderDetail node={orderNode} line={node ? null : selLine} calls={callsIn(orderNode)} onCallee={goCallee} />}
-                  <Catalog key={`${filePath}|${node?.id ?? ''}|${selLine ?? ''}`} usage={usage} active={activeDocs} onLine={goLine} current={selLine} />
+                  <Catalog key={filePath ?? ''} usage={usage} active={activeDocs} onLine={goLine} current={selLine} />
                 </div>
               </MaxPanel>
 
@@ -399,13 +402,19 @@ function SyntaxScreen() {
 
 // ---------------------------------------------------------------------------
 function DocBlock({ doc, compact }: { doc: SyntaxDoc; compact?: boolean }) {
+  const isLib = !!doc.lib
   return (
     <div className="syn-doc">
       <dl>
-        <dt>문법</dt><dd>{doc.desc}</dd>
+        {isLib && <><dt>출처</dt><dd>{doc.lib}{doc.imported?.length ? <span className="small muted"> · 가져온 이름: {doc.imported.join(', ')}</span> : null}</dd></>}
+        <dt>{isLib ? '무엇인가' : '문법'}</dt><dd>{doc.desc}</dd>
         <dt>업무에서</dt><dd>{doc.role}</dd>
+        {isLib && !!doc.used?.length && (
+          <><dt>쓰인 메서드</dt><dd className="lib-used">{doc.used.map((m) => <span key={m.name}><code>{m.name}</code>{m.desc ? ` — ${m.desc}` : ''}</span>)}</dd></>
+        )}
         {!compact && doc.caution && <><dt>실무 주의</dt><dd>{doc.caution}</dd></>}
         {!compact && doc.example && <><dt>예시</dt><dd><pre className="syn-code">{doc.example}</pre></dd></>}
+        {isLib && doc.docs && <><dt>공식 문서</dt><dd><a href={doc.docs} target="_blank" rel="noreferrer">{doc.docs.replace(/^https?:\/\//, '').slice(0, 60)} ↗</a></dd></>}
       </dl>
     </div>
   )
@@ -445,10 +454,19 @@ function OrderDetail({ node, line, calls, onCallee }: { node: SNode; line: numbe
 }
 
 function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; lines: number[] }[]; active: string[]; onLine: (l: number) => void; current: number | null }) {
-  // 처음엔 선택한 코드에 쓰인 문법만 펼친다. 이후 사용자가 누른 대로 열고 닫는다 (선택이 바뀌면 key로 초기화)
-  const [toggled, setToggled] = useState<Record<string, boolean>>({})
+  // 처음엔 선택한 코드에 쓰인 문법만 펼친다. 이후 사용자가 누른 대로 열고 닫는다 (선택한 코드가 바뀌면 다시 처음 상태로)
+  const sig = active.join('|')
+  const [tog, setTog] = useState<{ sig: string; map: Record<string, boolean> }>({ sig: '', map: {} })
+  const toggled = tog.sig === sig ? tog.map : {}
   const isOpen = (id: string) => toggled[id] ?? active.includes(id)
-  const firstHit = (el: HTMLDivElement | null) => { if (el) el.scrollIntoView({ block: 'nearest' }) }
+  const toggle = (id: string) => setTog({ sig, map: { ...toggled, [id]: !isOpen(id) } })
+  // 코드 · 흐름도에서 선택이 바뀌었을 때만 강조된 항목으로 스크롤한다 (목록 안에서 누른 것은 스크롤하지 않음)
+  const firstRef = useRef<HTMLDivElement | null>(null)
+  const fromList = useRef(false)
+  useEffect(() => {
+    if (fromList.current) { fromList.current = false; return }
+    if (sig) firstRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [sig])
   if (!usage.length) return <div className="empty">이 파일에서 설명할 문법 항목을 찾지 못했습니다. (지원: Java · JavaScript/TypeScript · HTML · JSP · XML · SQL · YAML · properties · JSON)</div>
   const groups = [...new Set(usage.map((u) => u.doc.group))]
   return (
@@ -457,14 +475,14 @@ function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; 
         <div key={g}>
           <h4>{g}</h4>
           {usage.filter((u) => u.doc.group === g).map((u) => (
-            <div key={u.doc.id} ref={u.doc.id === active[0] ? firstHit : undefined}
+            <div key={u.doc.id} ref={u.doc.id === active[0] ? firstRef : undefined}
               className={`sc-item ${isOpen(u.doc.id) ? 'open' : ''} ${active.includes(u.doc.id) ? 'hit' : ''}`}>
-              <button className="sc-name" onClick={() => setToggled({ ...toggled, [u.doc.id]: !isOpen(u.doc.id) })}>
+              <button className="sc-name" onClick={() => toggle(u.doc.id)}>
                 <span><Chevron open={isOpen(u.doc.id)} /> {u.doc.name}{active.includes(u.doc.id) && <span className="badge warn" style={{ marginLeft: 6 }}>선택한 코드</span>}</span>
                 <span className="small muted">{u.lines.length}곳</span>
               </button>
               <div className="chips">
-                {u.lines.slice(0, 24).map((l) => <button key={l} className={`chip ${current === l ? 'on' : ''}`} onClick={() => onLine(l)}>L{l}</button>)}
+                {u.lines.slice(0, 24).map((l) => <button key={l} className={`chip ${current === l ? 'on' : ''}`} onClick={() => { fromList.current = true; onLine(l) }}>L{l}</button>)}
                 {u.lines.length > 24 && <span className="small muted">외 {u.lines.length - 24}곳</span>}
               </div>
               {isOpen(u.doc.id) && <DocBlock doc={u.doc} />}

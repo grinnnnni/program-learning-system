@@ -1055,3 +1055,6 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .engine-fold summary::after { content: '▸'; font-size: 11px; opacity: .7; transition: transform .15s; }
 .engine-fold[open] summary::after { transform: rotate(90deg); }
 .engine-fold .engine-detail { display: block; margin-top: 4px; padding-left: 14px; font-size: 12.5px; opacity: .9; }
+/* 문법 설명: 라이브러리 · API 항목의 쓰인 메서드 */
+.lib-used { display: flex; flex-direction: column; gap: 2px; }
+.lib-used code { font-size: 12px; background: #eef1f5; padding: 0 5px; border-radius: 4px; }

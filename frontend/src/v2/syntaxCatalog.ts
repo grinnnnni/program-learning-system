@@ -21,6 +21,11 @@ export interface SyntaxDoc {
   role: string
   caution?: string
   example?: string
+  /** 라이브러리 · API 항목: 출처 · 공식 문서 · 이 파일에서 쓴 메서드 · import한 이름 */
+  lib?: string
+  docs?: string
+  used?: { name: string; desc?: string }[]
+  imported?: string[]
 }
 
 export const SYNTAX: SyntaxDoc[] = [
