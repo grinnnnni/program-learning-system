@@ -320,7 +320,7 @@ function SyntaxScreen() {
                   <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={() => histGo(1)}
                     title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'} aria-label="다음 위치로">▶</button>
                   <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-                  {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => navigate('/v2/workspace')} aria-label="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+                  {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => { if (bizFeatures[0]) toBiz((bizFeatures.find((x) => x.id === feature?.id) ?? bizFeatures[0]).id); else { st.carryNav(); navigate('/v2/workspace') } }} aria-label="업무 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
               {file && layerTip.tip}
                   {execNode && <span className="simulated">따라가기 {path!.length}단계</span>}
                 </div>

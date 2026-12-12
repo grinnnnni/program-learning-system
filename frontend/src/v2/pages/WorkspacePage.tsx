@@ -151,7 +151,7 @@ function WorkspaceScreen() {
               <button className="btn small ghost hist-btn" disabled={histIdx >= history.length - 1} onClick={st.forward} aria-label="다음 위치로"
                 title={histIdx < history.length - 1 ? `앞으로: ${fileName(history[histIdx + 1].file)}:${history[histIdx + 1].line}` : '앞으로 (이동 이력 없음)'}>▶</button>
               <span className="path">{file?.path ?? '파일을 선택하세요'}</span>
-              {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => navigate('/v2/syntax')} aria-label="문법 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
+              {file && <button className="badge layer-go" {...layerTip.handlers} style={{ background: LAYER_INFO[file.layer].bg, color: LAYER_INFO[file.layer].color }} onClick={() => { st.carryNav(); navigate('/v2/syntax') }} aria-label="문법 학습으로 이동">{LAYER_INFO[file.layer].title} <Arrow /></button>}
               {file && layerTip.tip}
               {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
             </div>
