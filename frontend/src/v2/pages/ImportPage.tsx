@@ -254,12 +254,15 @@ export default function ImportPage() {
                 <input type="checkbox" checked={gh.remember} onChange={(e) => setGh({ ...gh, remember: e.target.checked })} /> 이 브라우저에 토큰 기억
               </label>
               <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={!online || !gh.url.trim() || !!busy} onClick={runGithub}>저장소 분석하기 →</button>
-              <div className="small muted">
-                서버가 GitHub에서 ZIP을 내려받아 분석합니다. 비공개 저장소는{' '}
-                <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained 토큰</a>을
-                만들어 넣으세요 (해당 저장소만 선택, 권한은 <b>Contents: Read-only</b>, 짧은 만료 기간 권장).
-                토큰은 내려받을 때 한 번만 쓰고 서버에 저장하지 않습니다.
-              </div>
+              <details className="scope-fold muted small">
+                <summary>GitHub 분석 · 비공개 저장소 토큰 안내</summary>
+                <div className="scope-body">
+                  서버가 GitHub에서 ZIP을 내려받아 분석합니다. 비공개 저장소는{' '}
+                  <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained 토큰</a>을
+                  만들어 넣으세요 (해당 저장소만 선택, 권한은 <b>Contents: Read-only</b>, 짧은 만료 기간 권장).
+                  토큰은 내려받을 때 한 번만 쓰고 서버에 저장하지 않습니다.
+                </div>
+              </details>
             </div>
 
             <div className="panel import-card">
@@ -303,10 +306,19 @@ export default function ImportPage() {
               </div>
             </div>
           </div>
-          <div className="privacy">
-            🔒 코드는 실행하지 않고 정적으로만 분석합니다. 분석 서버를 쓰면 업로드한 소스가 CodeFlow 서버 DB에 저장됩니다. 프로젝트는 올린 브라우저에서만 보이고, 최근 목록에서 언제든 삭제할 수 있습니다.
-            업무 흐름은 규칙 기반 "추정 초안"이므로 학습 시 검토가 필요합니다.
-          </div>
+          <details className="scope-fold muted privacy-fold">
+            <summary>🔒 분석 방식 · 저장 · 개인정보 안내</summary>
+            <div className="scope-body">
+              <ul className="privacy-list">
+                <li>코드는 실행하지 않고 정적으로만 분석합니다.</li>
+                <li>분석 서버를 쓰면 업로드한 소스와 분석 결과가 CodeFlow 서버 DB에 저장됩니다.</li>
+                <li>프로젝트는 올린 브라우저에서만 보이며, 다른 브라우저에서는 목록 · 조회 · 삭제를 할 수 없습니다.</li>
+                <li>최근 목록에서 ✕로 삭제하면 서버 DB에서도 그 프로젝트의 소스 파일 · 분석 결과 · 호출 · 의존 관계 · 업무 흐름이 모두 함께 지워집니다. 삭제는 되돌릴 수 없습니다.</li>
+                <li>삭제 직전에 화면에 열어 둔 내용은 새로고침 전까지 브라우저에 남아 보일 수 있지만, 서버에는 남지 않습니다.</li>
+                <li>업무 흐름은 규칙 기반 "추정 초안"이므로 학습 시 검토가 필요합니다.</li>
+              </ul>
+            </div>
+          </details>
         </div>
       </div>
     </div>

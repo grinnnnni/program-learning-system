@@ -1045,3 +1045,7 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .step-row.on .sn { background: #9ca3af; color: #fff; }
 /* 계층 카드: 대제목 → 한글 설명 → 파일 이름 순서 */
 .layer-card .lc-desc { margin-bottom: 3px; }
+.privacy-fold { margin-top: 14px; }
+.scope-fold.small summary { font-size: 12px; }
+.privacy-list { margin: 0; padding-left: 18px; }
+.privacy-list li { margin: 2px 0; }

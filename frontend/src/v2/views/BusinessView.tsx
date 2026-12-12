@@ -17,7 +17,7 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
   const authored = p.flows[f.id]
   const auto = p.autoFlows[f.id]
   const hasBoth = authored && auto && !authored.generated
-  const [useAuto, setUseAuto] = useState(false)
+  const [useAuto] = useState(false) // 작성된 흐름 / 자동 추정 전환 버튼은 없앰 (작성된 흐름을 우선 표시)
   const flow = hasBoth && useAuto ? auto : authored ?? auto
   // 들어간 함수들 (업무 기능이 바뀌면 처음으로).
   // saved[i]: i번째 함수로 들어가기 직전의 화면 상태 — 「뒤로」 · 경로를 누르면 그대로 되살린다
