@@ -36,6 +36,15 @@ export class ApiError extends Error {
   }
 }
 
+export interface AiStatus { enabled: boolean; model: string | null; reason: string | null }
+export interface AiLocation { file: string; start: number; end: number; reason: string; preview: string }
+export interface AiAnswer {
+  answer: string
+  locations: AiLocation[]
+  usage: { input_tokens: number; output_tokens: number; turns: number; tool_calls: number }
+  model: string
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   headers.set('X-Client-Key', clientKey())
@@ -70,6 +79,10 @@ export const api = {
   analysis: async (id: number) => hydrate(await req<Project>(`/projects/${id}/analysis`)),
   reanalyze: (id: number) => req<ProjectSummary>(`/projects/${id}/analyze`, { method: 'POST' }),
   remove: (id: number) => req<void>(`/projects/${id}`, { method: 'DELETE' }),
+  /** AI 질문 사용 가능 여부 (서버에 API 키가 없으면 enabled=false) */
+  aiStatus: () => req<AiStatus>('/ai/status', { signal: AbortSignal.timeout(4000) }),
+  /** AI 질문: 질문에 해당하는 코드 위치를 찾는다 */
+  ask: (id: number, question: string, signal?: AbortSignal) => req<AiAnswer>(`/projects/${id}/ask`, { ...json({ question }), signal }),
 
   /** 폴더/파일/ZIP 업로드 (업로드 진행률 콜백) */
   upload(name: string, files: { file: Blob; path: string }[], onProgress?: (ratio: number) => void): Promise<ProjectSummary> {

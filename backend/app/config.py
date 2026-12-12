@@ -20,6 +20,11 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    # AI 질문 (코드 위치 찾기): Anthropic API 키 · 모델. 키가 없으면 AI 질문은 꺼진다.
+    # ANTHROPIC_API_KEY(또는 CODEFLOW_ANTHROPIC_API_KEY)를 .env · 환경 변수에 넣는다. `ant auth login` 프로필도 쓸 수 있다.
+    anthropic_api_key: str | None = Field(default=None, validation_alias=AliasChoices("CODEFLOW_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"))
+    ai_model: str = "claude-opus-5-5"
+
     # 빌드된 화면(frontend/dist)을 이 서버가 함께 제공할 때의 위치. 폴더가 없으면 API만 제공한다.
     static_dir: Path = BASE_DIR / "static"
 

@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..config import settings
 from ..db import get_db
-from ..schemas import FileDetail, FileInfo, GithubRequest, PasteRequest, ProjectSummary
+from ..ai.ask import AskError, ai_status, ask_project
+from ..schemas import AskRequest, FileDetail, FileInfo, GithubRequest, PasteRequest, ProjectSummary
 from ..services import projects as svc
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -168,3 +169,19 @@ def delete_project(project_id: int, db: Session = Depends(get_db), owner: str | 
     p = _get(db, project_id, owner)
     db.delete(p)
     db.commit()
+
+
+@router.post("/{project_id}/ask")
+def ask(project_id: int, req: AskRequest, db: Session = Depends(get_db), owner: str | None = Depends(owner_of)):
+    """AI 질문: 질문에 해당하는 코드 위치를 찾는다 (Anthropic API 사용)"""
+    p = _get(db, project_id, owner)
+    if p.status != "DONE":
+        raise HTTPException(409, "분석이 끝난 뒤에 질문할 수 있습니다.")
+    data = svc.analysis_payload(db, p)
+    if data is None:
+        raise HTTPException(404, "분석 결과가 없습니다.")
+    data["name"] = p.name
+    try:
+        return ask_project(data, req.question)
+    except AskError as e:
+        raise HTTPException(503 if not ai_status()["enabled"] else 502, str(e)) from e

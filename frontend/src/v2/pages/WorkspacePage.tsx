@@ -12,6 +12,7 @@ import DetailPanel from '../components/DetailPanel.tsx'
 import IdentBar, { useIdent } from '../components/IdentBar.tsx'
 import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
 import { useMobile } from '../../common/useMobile.ts'
+import SearchBox from '../components/SearchBox.tsx'
 import LayerBar, { type LayerStep } from '../components/LayerBar.tsx'
 import { fileName, type PickTarget } from '../views/shared.ts'
 import { featureAt, lineLinks } from '../explain.ts'
@@ -107,6 +108,13 @@ function WorkspaceScreen() {
       useV2.setState({ sel: { ...cur, ranges: [{ file: file.path, start: b.start, end: b.end }], label: `L${b.start}-${b.end} 블록` } })
     }
   }
+  // 검색 결과 → 그 파일 · 줄 (그 코드가 속한 업무 기능으로 바꿔 업무 흐름도 등에서 강조)
+  const onSearchGo = (path: string, line: number, select: boolean) => {
+    const g = featureAt(p, path, select ? line : null, f)
+    if (g && g.id !== f?.id) st.setFeature(g.id)
+    st.open(path, line)
+    if (select) st.pickLine(path, line)
+  }
   const openFromTree = (path: string) => {
     const g = featureAt(p, path, null, f)
     if (g && g.id !== f?.id) st.setFeature(g.id)
@@ -128,14 +136,12 @@ function WorkspaceScreen() {
         {f?.http && <span className="mono small crumb-sub">{f.http.method} {f.http.path}</span>}
       </Topbar>
 
-      {f && (
+      {f ? (
         <LayerBar project={p} feature={f} current={currentLayer} hint="누르면 업무 흐름도에서 이 계층의 단계를 강조합니다" onPick={onLayer}>
-          {p.features.length > 1 && (
-            <select className="feature-select" value={f.id} onChange={(e) => st.setFeature(e.target.value)}>
-              {p.features.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          )}
+          <SearchBox project={p} onGo={onSearchGo} />
         </LayerBar>
+      ) : (
+        <div className="ws-layers"><span style={{ flex: 1 }} /><SearchBox project={p} onGo={onSearchGo} /></div>
       )}
 
       <Split id="ws-body" dir="column" className="ws-body" initial={[70, 30]} min={[220, 110]}>

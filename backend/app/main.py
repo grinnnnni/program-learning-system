@@ -13,6 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 
 from .analysis.tsutil import prefetch
+from .ai.ask import ai_status
 from .api.projects import router as projects_router
 from .config import settings
 from .db import engine, init_db
@@ -37,6 +38,12 @@ app = FastAPI(title="CodeFlow API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(GZipMiddleware, minimum_size=2048)
 app.include_router(projects_router, prefix="/api/v1")
+
+
+@app.get("/api/v1/ai/status", tags=["system"])
+def ai_status_endpoint():
+    """AI 질문 사용 가능 여부 (키가 없으면 enabled=false)"""
+    return ai_status()
 
 
 @app.get("/api/v1/health", tags=["system"])

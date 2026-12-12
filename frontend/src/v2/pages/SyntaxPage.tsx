@@ -1,6 +1,6 @@
 // 문법 학습 화면: 업무 학습과 같은 프로젝트 트리에서 함수 하나를 골라
 // ① 코드 ↔ ② 함수 흐름도(제어 구조) ↔ ③ 문법 설명 ↔ ④ 실행 순서 따라가기(모의)를 서로 연결한다.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
 import FlowCanvas from '../../common/FlowCanvas.tsx'
@@ -19,6 +19,7 @@ import { useV2 } from '../store.ts'
 import ModeGate from '../components/ModeGate.tsx'
 import { KIND_DOC, syntaxUsage, type SyntaxDoc } from '../syntaxCatalog.ts'
 import { libUsage } from '../libCatalog.ts'
+import SearchBox from '../components/SearchBox.tsx'
 import { evalOrder, meaningOf } from '../stmtMeaning.ts'
 import { callsIn as callsInRange, fileFunctions, stepTargets, type CallTarget, type FileFns } from '../fnIndex.ts'
 import { buildSyntaxFlow, fnTitle, FN_KINDS, isCssFile, isLocalSymbol, isTopSymbol, localBase, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
@@ -266,6 +267,14 @@ function SyntaxScreen() {
     if (dir < 0) st.back()
     else st.forward()
   }
+  // 검색 결과 → 그 파일 · 줄 (파일명 검색은 파일만 연다)
+  const onSearchGo = (path: string, line: number, select: boolean) => {
+    setFnPick(null)
+    setNodePick(null)
+    setSimStack([])
+    st.open(path, line)
+    if (select) st.pickLine(path, line)
+  }
   const goLine = (line: number) => {
     if (!file) return
     setFnPick(null)
@@ -304,14 +313,12 @@ function SyntaxScreen() {
         {fn && <><span>›</span><b>{isTopSymbol(fn) ? fn.name : fnTitle(fn.name)}</b></>}
       </Topbar>
 
-      {feature && (
+      {feature ? (
         <LayerBar project={p} feature={feature} current={file?.layer} hint="누르면 이 단계의 코드와 함수 흐름으로 이동합니다" onPick={onLayer}>
-          {p.features.length > 1 && (
-            <select className="feature-select" value={feature.id} onChange={(e) => st.setFeature(e.target.value)} title="업무 기능">
-              {p.features.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          )}
+          <SearchBox project={p} onGo={onSearchGo} />
         </LayerBar>
+      ) : (
+        <div className="ws-layers"><span style={{ flex: 1 }} /><SearchBox project={p} onGo={onSearchGo} /></div>
       )}
 
       <div className="ws-row syn-row">
@@ -382,7 +389,7 @@ function SyntaxScreen() {
                 </div>
                 <div className="explain grow" style={{ overflow: 'auto' }}>
                   {orderNode && <OrderDetail node={orderNode} line={node ? null : selLine} calls={callsIn(orderNode)} onCallee={goCallee} />}
-                  <Catalog key={filePath ?? ''} usage={usage} active={activeDocs} onLine={goLine} current={selLine} />
+                  <Catalog key={`${filePath}|${node?.id ?? ''}|${selLine ?? ''}`} usage={usage} active={activeDocs} onLine={goLine} current={selLine} />
                 </div>
               </MaxPanel>
 
@@ -454,19 +461,10 @@ function OrderDetail({ node, line, calls, onCallee }: { node: SNode; line: numbe
 }
 
 function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; lines: number[] }[]; active: string[]; onLine: (l: number) => void; current: number | null }) {
-  // 처음엔 선택한 코드에 쓰인 문법만 펼친다. 이후 사용자가 누른 대로 열고 닫는다 (선택한 코드가 바뀌면 다시 처음 상태로)
-  const sig = active.join('|')
-  const [tog, setTog] = useState<{ sig: string; map: Record<string, boolean> }>({ sig: '', map: {} })
-  const toggled = tog.sig === sig ? tog.map : {}
+  // 처음엔 선택한 코드에 쓰인 문법만 펼친다. 이후 사용자가 누른 대로 열고 닫는다 (선택이 바뀌면 key로 초기화)
+  const [toggled, setToggled] = useState<Record<string, boolean>>({})
   const isOpen = (id: string) => toggled[id] ?? active.includes(id)
-  const toggle = (id: string) => setTog({ sig, map: { ...toggled, [id]: !isOpen(id) } })
-  // 코드 · 흐름도에서 선택이 바뀌었을 때만 강조된 항목으로 스크롤한다 (목록 안에서 누른 것은 스크롤하지 않음)
-  const firstRef = useRef<HTMLDivElement | null>(null)
-  const fromList = useRef(false)
-  useEffect(() => {
-    if (fromList.current) { fromList.current = false; return }
-    if (sig) firstRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [sig])
+  const firstHit = (el: HTMLDivElement | null) => { if (el) el.scrollIntoView({ block: 'nearest' }) }
   if (!usage.length) return <div className="empty">이 파일에서 설명할 문법 항목을 찾지 못했습니다. (지원: Java · JavaScript/TypeScript · HTML · JSP · XML · SQL · YAML · properties · JSON)</div>
   const groups = [...new Set(usage.map((u) => u.doc.group))]
   return (
@@ -475,14 +473,14 @@ function Catalog({ usage, active, onLine, current }: { usage: { doc: SyntaxDoc; 
         <div key={g}>
           <h4>{g}</h4>
           {usage.filter((u) => u.doc.group === g).map((u) => (
-            <div key={u.doc.id} ref={u.doc.id === active[0] ? firstRef : undefined}
+            <div key={u.doc.id} ref={u.doc.id === active[0] ? firstHit : undefined}
               className={`sc-item ${isOpen(u.doc.id) ? 'open' : ''} ${active.includes(u.doc.id) ? 'hit' : ''}`}>
-              <button className="sc-name" onClick={() => toggle(u.doc.id)}>
+              <button className="sc-name" onClick={() => setToggled({ ...toggled, [u.doc.id]: !isOpen(u.doc.id) })}>
                 <span><Chevron open={isOpen(u.doc.id)} /> {u.doc.name}{active.includes(u.doc.id) && <span className="badge warn" style={{ marginLeft: 6 }}>선택한 코드</span>}</span>
                 <span className="small muted">{u.lines.length}곳</span>
               </button>
               <div className="chips">
-                {u.lines.slice(0, 24).map((l) => <button key={l} className={`chip ${current === l ? 'on' : ''}`} onClick={() => { fromList.current = true; onLine(l) }}>L{l}</button>)}
+                {u.lines.slice(0, 24).map((l) => <button key={l} className={`chip ${current === l ? 'on' : ''}`} onClick={() => onLine(l)}>L{l}</button>)}
                 {u.lines.length > 24 && <span className="small muted">외 {u.lines.length - 24}곳</span>}
               </div>
               {isOpen(u.doc.id) && <DocBlock doc={u.doc} />}

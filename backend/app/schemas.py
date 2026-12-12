@@ -157,6 +157,10 @@ class PasteRequest(BaseModel):
     files: list[PasteFile] = Field(min_length=1)
 
 
+class AskRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+
+
 class GithubRequest(BaseModel):
     url: str = Field(max_length=500)
     branch: str | None = Field(default=None, max_length=200)

@@ -66,7 +66,7 @@ function OverviewScreen() {
         {f?.http && <span className="mono small crumb-sub">{f.http.method} {f.http.path}</span>}
       </Topbar>
       {/* 업무 구조 화면: 파일 탐색기(Project Explorer) 없이 업무 기능 목록 + 구조 시각화만 */}
-      <Split id="ov-body" className="ov-body" initial={[250, 1000]} min={[170, 480]}>
+      <Split id="ov-body-v2" className="ov-body" initial={[180, 1000]} min={[150, 480]}>
         <aside className="ov-side">
           <h4>업무 기능 ({p.features.length})</h4>
           {p.features.map((x) => (
