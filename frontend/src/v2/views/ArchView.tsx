@@ -72,8 +72,8 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
             >
               <div className="lc-icon" style={{ color: info.color }}><LayerIcon layer={layer} size={20} /></div>
               <div className="lc-title">{info.title}</div>
-              <div className="lc-files">{files.join(' / ') || (layer === 'DATABASE' ? syms.map((s) => s.name).join(', ') + ' 테이블' : layer === 'CONTROLLER' ? '프로젝트 밖의 외부 API 서버' : '')}</div>
               <div className="lc-desc">{layer === 'DATABASE' ? `${syms.map((s) => s.name).join(', ')} 테이블에 데이터 저장/조회` : info.desc}</div>
+              <div className="lc-files">{files.join(' / ') || (layer === 'DATABASE' ? syms.map((s) => s.name).join(', ') + ' 테이블' : layer === 'CONTROLLER' ? '프로젝트 밖의 외부 API 서버' : '')}</div>
               {!compact && methods.length > 0 && (
                 <div className="lc-syms">
                   {methods.map((s) => (
@@ -97,7 +97,7 @@ export default function ArchView({ project: p, feature: f, mode, onPick }: ViewP
           </Fragment>
         )
       })}
-      <div className="layer-foot">실제 프로젝트에 따라 DAO, Repository, Mapper 등의 구성과 명칭은 달라질 수 있습니다. 카드나 메서드를 누르면 해당 코드로 이동합니다.</div>
+      <div className="layer-foot">실제 프로젝트에 따라 DAO, Repository, Mapper 등의 구성과 명칭은 달라질 수 있습니다. {mode === 'full' ? '카드나 메서드를 누르면 선택되고, 상단의 업무 학습 · 문법 학습 탭에서 그 코드를 볼 수 있습니다.' : '카드나 메서드를 누르면 해당 코드로 이동합니다.'}</div>
     </div>
   )
 }

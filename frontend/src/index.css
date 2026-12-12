@@ -1043,3 +1043,5 @@ body.resizing-col .split-pane, body.resizing-row .split-pane { pointer-events: n
 .step-row.on { background: #e5e7eb; }
 .step-row.on:hover { background: #dcdfe4; }
 .step-row.on .sn { background: #9ca3af; color: #fff; }
+/* 계층 카드: 대제목 → 한글 설명 → 파일 이름 순서 */
+.layer-card .lc-desc { margin-bottom: 3px; }
