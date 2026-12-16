@@ -76,6 +76,7 @@ export default function BusinessView({ project: p, feature: f, onPick, mode }: V
                 onPick({ ranges: n.ranges, nodeId: n.id, label: n.label })
               }}
               onPaneClick={() => useV2.getState().clearSel()}
+              focusActive
             />
           </div>
           {selectedNode && (selectedNode.rule || selectedNode.description) && (
@@ -157,7 +158,7 @@ function FnDrill({ project: p, fn, stack, nodeId, onNode, onEnter, onGoTo, onPic
               onNode(id)
               onPick({ ranges: [{ file: fn.file, start: n.start, end: n.end }], symbolId: fn.id, label: n.label })
             }}
-            onPaneClick={() => { onNode(null); useV2.getState().clearSel() }} />
+            onPaneClick={() => { onNode(null); useV2.getState().clearSel() }} focusActive />
         ) : <div className="empty">이 함수의 코드를 찾을 수 없습니다.</div>}
       </div>
     </>

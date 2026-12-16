@@ -1,4 +1,5 @@
 // 코드 탐색 화면 (3분할): 탐색기 + 코드 | 시각화(세 관점 전환) | 하단 학습 상세
+import { codeContext, useAiLearn, useRememberForAi } from '../aiLearn.ts'
 import { useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
@@ -22,9 +23,6 @@ import ModeGate from '../components/ModeGate.tsx'
 import { LAYER_INFO } from '../types.ts'
 import { PerspectiveBar, ViewHost } from '../views/ViewHost.tsx'
 import { PROJECT_ONLY, useProjectFeature } from './useProject.ts'
-import { braceBlocks, selectBlock } from '../codeBlocks.ts'
-import { fileFunctions } from '../fnIndex.ts'
-import { isTopSymbol } from '../syntaxFlow.ts'
 
 /** 업무 학습: 문법 학습과 따로 코드 위치를 기억한다 */
 export default function WorkspacePage() {
@@ -61,13 +59,8 @@ function WorkspaceScreen() {
 
   const file = p?.files.find((x) => x.path === openFile) ?? null
   const ident = useIdent(p, file)
-  // 줄을 누르면 그 줄을 감싸는 { } 블록을 한 묶음으로 고른다 (문법 학습과 같은 규칙)
-  const blocks = useMemo(() => (file ? braceBlocks(file.content) : []), [file])
-  const fnRanges = useMemo(() => {
-    if (!p || !file) return []
-    const ff = fileFunctions(p, file)
-    return [...ff.visible, ...ff.locals].map((s) => ({ start: s.start, end: s.end, top: isTopSymbol(s) }))
-  }, [p, file])
+  // AI 학습 탭으로 옮겨 가면 지금 보던 파일 · 줄 · 선택을 그대로 연다
+  useRememberForAi(file?.path, sel.line?.file === file?.path ? sel.line?.line : reveal?.line, sel.ranges)
   const chainFiles = useMemo(() => new Set(f && p ? f.chain.map((id) => p.symbols.find((s) => s.id === id)?.file).filter(Boolean) as string[] : []), [p, f])
 
   const execStep = useMemo(() => {
@@ -86,7 +79,7 @@ function WorkspaceScreen() {
 
   const onLineClick = (line: number, opts: { ctrl: boolean; column: number }) => {
     if (!file) return
-    // Ctrl+클릭은 이동하기 전에 누른 줄(블록)을 먼저 골라 둔다 → ◀ 로 돌아오면 그 블록 강조가 되살아난다
+    // Ctrl+클릭은 이동하기 전에 누른 줄을 먼저 골라 둔다 → ◀ 로 돌아오면 그 줄 강조가 되살아난다
     if (opts.ctrl) selectAt(line)
     if (ident.onClick(line, opts.column, opts.ctrl)) return
     if (opts.ctrl) {
@@ -98,15 +91,10 @@ function WorkspaceScreen() {
     if (g && g.id !== f?.id) st.setFeature(g.id)
     selectAt(line)
   }
-  /** 줄 선택 + 블록 강조 */
+  /** 줄 선택: 그 줄만 강조하고, 흐름도에서는 그 줄이 속한 상자 하나만 고른다 */
   const selectAt = (line: number) => {
     if (!file) return
     st.pickLine(file.path, line)
-    const b = selectBlock(blocks, file.lines, line, fnRanges)
-    if (b) {
-      const cur = useV2.getState().sel
-      useV2.setState({ sel: { ...cur, ranges: [{ file: file.path, start: b.start, end: b.end }], label: `L${b.start}-${b.end} 블록` } })
-    }
   }
   // 검색 결과 → 그 파일 · 줄 (그 코드가 속한 업무 기능으로 바꿔 업무 흐름도 등에서 강조)
   const onSearchGo = (path: string, line: number, select: boolean) => {
@@ -164,7 +152,7 @@ function WorkspaceScreen() {
             {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
             <div className="grow">
               {file ? (
-                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} />
+                <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} onAskAi={(s, e) => { const c = codeContext(p, file.path, s, e); if (c) { useAiLearn.getState().setCode(c, true); navigate('/v2/ai') } }} />
               ) : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
             </div>
           </MaxPanel>

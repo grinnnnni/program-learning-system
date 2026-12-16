@@ -13,7 +13,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 
 from .analysis.tsutil import prefetch
-from .ai.ask import ai_status
+from .ai.ask import AskError, ai_status
+from .ai.learn import LearnRequest, learn
 from .api.projects import router as projects_router
 from .config import settings
 from .db import engine, init_db
@@ -44,6 +45,15 @@ app.include_router(projects_router, prefix="/api/v1")
 def ai_status_endpoint():
     """AI 질문 사용 가능 여부 (키가 없으면 enabled=false)"""
     return ai_status()
+
+
+@app.post("/api/v1/ai/learn", tags=["system"])
+def ai_learn_endpoint(req: LearnRequest):
+    """AI 학습: 질문(+ 고른 코드)으로 프롬프트를 만들어 Claude에게 묻고 답만 돌려준다"""
+    try:
+        return learn(req)
+    except AskError as e:
+        raise HTTPException(503 if not ai_status()["enabled"] else 502, str(e)) from e
 
 
 @app.get("/api/v1/health", tags=["system"])

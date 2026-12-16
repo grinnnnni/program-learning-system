@@ -33,6 +33,8 @@ interface Props {
   onGoDef?: () => void
   /** Ctrl(⌘)을 누른 채 마우스를 올린 곳이 이동할 수 있는 글자(파일명 등)면 그 범위 → 밑줄 · 손가락 커서 */
   linkAt?: (line: number, col: number) => { start: number; end: number } | null
+  /** 코드 블록을 고르고 우클릭 → 「AI에게 이 코드 묻기」. 돌려준 문구를 잠깐 보여준다 */
+  onAskAi?: (start: number, end: number) => string | void
 }
 
 const CLASS: Record<HighlightKind, [string, string]> = {
@@ -41,7 +43,15 @@ const CLASS: Record<HighlightKind, [string, string]> = {
   concept: ['hl-concept', 'hl-concept-gutter'],
 }
 
-export default function CodeEditor({ path, value, language, highlights, reveal, onLineClick, marks, onGoDef, linkAt }: Props) {
+export default function CodeEditor({ path, value, language, highlights, reveal, onLineClick, marks, onGoDef, linkAt, onAskAi }: Props) {
+  const askRef = useRef(onAskAi)
+  useEffect(() => { askRef.current = onAskAi }, [onAskAi])
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 5000)
+    return () => clearTimeout(t)
+  }, [notice])
   const linkRef = useRef(linkAt)
   useEffect(() => { linkRef.current = linkAt }, [linkAt])
   const linkDecoRef = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null)
@@ -72,6 +82,24 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
       monaco.editor.registerCommand(GO_CMD, (_acc: unknown, id: number) => goHandlers.get(id)?.())
     }
     editorRef.current = editor
+    // 우클릭 메뉴: 코드를 고른 상태에서만 보인다
+    if (askRef.current) {
+      editor.addAction({
+        id: 'codeflow.askAi',
+        label: '🤖 AI에게 이 코드 묻기',
+        precondition: 'editorHasSelection',
+        contextMenuGroupId: 'navigation',
+        contextMenuOrder: 0,
+        run: (ed) => {
+          const sel = ed.getSelection()
+          if (!sel || sel.isEmpty()) return
+          // 다음 줄 첫 칸까지 고른 경우 그 줄은 뺀다
+          const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+          const msg = askRef.current?.(sel.startLineNumber, end)
+          if (msg) setNotice(msg)
+        },
+      })
+    }
     decoRef.current = editor.createDecorationsCollection()
     markRef.current = editor.createDecorationsCollection()
     linkDecoRef.current = editor.createDecorationsCollection()
@@ -135,6 +163,8 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
   }, [reveal, ready, path])
 
   return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    {notice && <div className="editor-notice" role="status" onClick={() => setNotice(null)}>{notice}</div>}
     <Editor
       path={path}
       value={value}
@@ -164,5 +194,6 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
         fontFamily: "'JetBrains Mono', 'D2Coding', Consolas, monospace",
       }}
     />
+    </div>
   )
 }

@@ -37,6 +37,10 @@ export class ApiError extends Error {
 }
 
 export interface AiStatus { enabled: boolean; model: string | null; reason: string | null }
+export interface LearnCode { file: string; start: number; end: number; code: string; language?: string; layer?: string; owner?: string }
+export interface LearnTurn { role: 'user' | 'assistant'; content: string }
+export interface LearnRequest { question: string; project?: string; stacks?: string[]; code?: LearnCode | null; history?: LearnTurn[] }
+export interface LearnAnswer { answer: string; model: string; usage: { input_tokens: number; output_tokens: number } }
 export interface AiLocation { file: string; start: number; end: number; reason: string; preview: string }
 export interface AiAnswer {
   answer: string
@@ -83,6 +87,8 @@ export const api = {
   aiStatus: () => req<AiStatus>('/ai/status', { signal: AbortSignal.timeout(4000) }),
   /** AI 질문: 질문에 해당하는 코드 위치를 찾는다 */
   ask: (id: number, question: string, signal?: AbortSignal) => req<AiAnswer>(`/projects/${id}/ask`, { ...json({ question }), signal }),
+  /** AI 학습: 질문(+ 고른 코드)을 보내면 서버가 프롬프트를 만들어 묻고 답(마크다운)만 돌려준다 */
+  learn: (body: LearnRequest, signal?: AbortSignal) => req<LearnAnswer>('/ai/learn', { ...json(body), signal }),
 
   /** 폴더/파일/ZIP 업로드 (업로드 진행률 콜백) */
   upload(name: string, files: { file: Blob; path: string }[], onProgress?: (ratio: number) => void): Promise<ProjectSummary> {

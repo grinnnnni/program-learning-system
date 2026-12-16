@@ -5,6 +5,7 @@ import { importPath, lastPath, lastTab, rememberPath } from './common/tabs.ts'
 import ImportPage from './v2/pages/ImportPage.tsx'
 import OverviewPage from './v2/pages/OverviewPage.tsx'
 import SyntaxPage from './v2/pages/SyntaxPage.tsx'
+import AiLearnPage from './v2/pages/AiLearnPage.tsx'
 import WorkspacePage from './v2/pages/WorkspacePage.tsx'
 
 function StartTab() {
@@ -24,6 +25,7 @@ export default function App() {
       <Route path="/v2/overview" element={<OverviewPage />} />
       <Route path="/v2/workspace" element={<WorkspacePage />} />
       <Route path="/v2/syntax" element={<SyntaxPage />} />
+      <Route path="/v2/ai" element={<AiLearnPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

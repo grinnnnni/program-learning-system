@@ -79,7 +79,8 @@ const SOURCE_KO: Record<string, string> = { upload: '폴더 업로드', zip: 'ZI
 export default function ImportPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const next = params.get('next') === 'syntax' ? 'syntax' : 'biz'
+  const nextParam = params.get('next')
+  const next = nextParam === 'syntax' || nextParam === 'ai' ? nextParam : 'biz'
   const setProject = useV2((s) => s.setProject)
   const [health, setHealth] = useState<Health | null | 'checking'>('checking')
   const [samples, setSamples] = useState<SampleInfo[]>([])
@@ -121,7 +122,7 @@ export default function ImportPage() {
 
   const open = (p: Project) => {
     setProject(p)
-    navigate(next === 'syntax' ? '/v2/syntax' : '/v2/overview')
+    navigate(next === 'syntax' ? '/v2/syntax' : next === 'ai' ? '/v2/ai' : '/v2/overview')
   }
 
   /** 서버 작업 공통: 등록 → 분석 대기(폴링) → 결과 */
@@ -320,7 +321,7 @@ export default function ImportPage() {
                 <li>프로젝트는 올린 브라우저에서만 보이며, 다른 브라우저에서는 목록 · 조회 · 삭제를 할 수 없습니다.</li>
                 <li>최근 목록에서 ✕로 삭제하면 서버 DB에서도 그 프로젝트의 소스 파일 · 분석 결과 · 호출 · 의존 관계 · 업무 흐름이 모두 함께 지워집니다. 삭제는 되돌릴 수 없습니다.</li>
                 <li>삭제 직전에 화면에 열어 둔 내용은 새로고침 전까지 브라우저에 남아 보일 수 있지만, 서버에는 남지 않습니다.</li>
-                <li>검색창의 "AI 질문"을 쓰면 질문과, AI가 찾아 읽은 코드 일부가 Anthropic API(Claude)로 전송됩니다. 서버에 API 키가 없으면 이 기능은 꺼져 있습니다.</li>
+                <li>검색창의 "AI 질문"을 쓰면 질문과, AI가 찾아 읽은 코드 일부가 Anthropic API(Claude)로 전송됩니다. 서버에 API 키가 없으면 질문과 검색으로 찾은 관련 코드 조각을 담아 claude.ai 새 탭을 엽니다(본인의 claude.ai 계정으로 전송되며, 프롬프트는 클립보드에도 복사됩니다).</li>
                 <li>업무 흐름은 규칙 기반 "추정 초안"이므로 학습 시 검토가 필요합니다.</li>
               </ul>
             </div>

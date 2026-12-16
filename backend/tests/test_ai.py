@@ -100,3 +100,33 @@ def test_ask_validation(client, monkeypatch):
     # 다른 브라우저가 올린 프로젝트에는 질문할 수 없다
     bob = {"X-Client-Key": "bob-00000-0000-0000-000000000002"}
     assert client.post(f"/api/v1/projects/{pid}/ask", json={"question": "run 어디?"}, headers=bob).status_code == 404
+
+
+def test_learn_disabled_without_key(client, no_key):
+    r = client.post("/api/v1/ai/learn", json={"question": "for문이 뭐야?"})
+    assert r.status_code == 503
+
+
+def test_learn_builds_prompt_and_returns_answer(client, monkeypatch):
+    calls: list[dict] = []
+
+    def create(**kw):
+        calls.append(kw)
+        return _resp("end_turn", [NS(type="text", text="## 설명\nL3에서 실패를 돌려줍니다.")])
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+    monkeypatch.setattr(ask_mod, "_client", lambda: NS(beta=NS(messages=NS(create=create))))
+    body = {
+        "question": "이 코드 설명해 줘",
+        "project": "demo", "stacks": ["Spring"],
+        "code": {"file": "a/Login.java", "start": 3, "end": 4, "code": "  String fail() {\n    return \"fail\";", "language": "java", "owner": "fail"},
+        "history": [{"role": "assistant", "content": "앞선 답"}, {"role": "user", "content": "이전 질문"}, {"role": "assistant", "content": "이전 답"}],
+    }
+    r = client.post("/api/v1/ai/learn", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["answer"].startswith("## 설명")
+    msgs = calls[0]["messages"]
+    # assistant로 시작하는 기록은 버리고, 마지막 user 메시지에 코드(줄 번호) · 질문이 들어간다
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    last = msgs[-1]["content"]
+    assert "a/Login.java (L3-4)" in last and '   4|     return "fail";' in last and "질문: 이 코드 설명해 줘" in last

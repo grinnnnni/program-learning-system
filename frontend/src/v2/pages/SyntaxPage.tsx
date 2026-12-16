@@ -1,5 +1,6 @@
 // 문법 학습 화면: 업무 학습과 같은 프로젝트 트리에서 함수 하나를 골라
 // ① 코드 ↔ ② 함수 흐름도(제어 구조) ↔ ③ 문법 설명 ↔ ④ 실행 순서 따라가기(모의)를 서로 연결한다.
+import { codeContext, useAiLearn, useRememberForAi } from '../aiLearn.ts'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import CodeEditor, { type Highlight } from '../../common/CodeEditor.tsx'
@@ -28,7 +29,6 @@ import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
 import { fileName } from '../views/shared.ts'
 import { LAYER_INFO, type CodeSymbol } from '../types.ts'
 import { useProjectFeature } from './useProject.ts'
-import { braceBlocks, selectBlock } from '../codeBlocks.ts'
 
 const EMPTY_FF: FileFns = { fns: [], visible: [], locals: [], rawLocals: [], canon: (id) => id, parentOf: new Map(), byId: new Map() }
 
@@ -77,9 +77,9 @@ function SyntaxScreen() {
     return out
   }, [visibleFns, locals, parentOf])
   const ident = useIdent(p, file)
-  // 줄을 누르면 그 줄을 감싸는 { } 블록 전체를 한 묶음으로 고른다
-  const blocks = useMemo(() => (file ? braceBlocks(file.content) : []), [file])
   const selLine = sel.line && sel.line.file === filePath ? sel.line.line : null
+  // AI 학습 탭으로 옮겨 가면 지금 보던 파일 · 줄 · 선택을 그대로 연다
+  useRememberForAi(file?.path, selLine ?? reveal?.line, sel.ranges)
 
   const fn: CodeSymbol | null = useMemo(() => {
     if (fnPick && fnPick.file === filePath) {
@@ -168,24 +168,17 @@ function SyntaxScreen() {
   const openPath = (path: string) => { setFnPick(null); setSimStack([]); st.open(path) }
   const onLineClick = (line: number, opts: { ctrl: boolean; column: number }) => {
     if (!file) return
-    // Ctrl+클릭은 이동하기 전에 누른 줄(블록)을 먼저 골라 둔다 → ◀ 로 돌아오면 그 블록 강조가 되살아난다
+    // Ctrl+클릭은 이동하기 전에 누른 줄을 먼저 골라 둔다 → ◀ 로 돌아오면 그 줄 강조가 되살아난다
     if (opts.ctrl) selectAt(line)
     if (ident.onClick(line, opts.column, opts.ctrl)) return
     selectAt(line)
   }
-  /** 줄 선택 + 블록 강조 */
+  /** 줄 선택: 그 줄만 강조하고, 흐름도에서는 그 줄이 속한 상자 하나만 고른다 */
   const selectAt = (line: number) => {
     if (!file) return
     setFnPick(null)
     setNodePick(null)
     st.pickLine(file.path, line)
-    // 블록 단위 선택 (codeBlocks.selectBlock): if · for 등은 블록 전체, 메서드 본문의 일반 문장은 그 줄만
-    const fns = [...visibleFns, ...locals].map((s) => ({ start: s.start, end: s.end, top: isTopSymbol(s) }))
-    const b = selectBlock(blocks, file.lines, line, fns)
-    if (b) {
-      const cur = useV2.getState().sel
-      useV2.setState({ sel: { ...cur, ranges: [{ file: file.path, start: b.start, end: b.end }], label: `L${b.start}-${b.end} 블록` } })
-    }
   }
   const onNodeClick = (id: string) => {
     const n = byId.get(id)
@@ -343,7 +336,7 @@ function SyntaxScreen() {
                 </div>
                 {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
                 <div className="grow">
-                  {file ? <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} />
+                  {file ? <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} onAskAi={(s, e) => { const c = codeContext(p, file.path, s, e); if (c) { useAiLearn.getState().setCode(c, true); navigate('/v2/ai') } }} />
                     : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
                 </div>
               </MaxPanel>
@@ -374,7 +367,7 @@ function SyntaxScreen() {
                 </div>
                 <div className="grow">
                   {flow ? (
-                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} onPaneClick={onPaneClick} />
+                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} onPaneClick={onPaneClick} focusActive />
                   ) : (
                     <div className="empty">함수가 있는 파일(탐색기의 ● 표시)을 열면 그 함수의 실행 구조(조건 · 반복 · 예외 · 반환)를 순서도로 보여줍니다.<br />이 파일은 코드 라인을 눌러 문법 설명을 볼 수 있습니다.</div>
                   )}

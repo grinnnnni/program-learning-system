@@ -1,11 +1,41 @@
 import {
-  Background, Controls, Handle, MarkerType, Position, ReactFlow,
+  Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow,
   type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import FitOnMaximize from './FitOnMaximize.tsx'
 
 const FIT_OPTIONS = { padding: 0.15, maxZoom: 1.1 }
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
+
+/** 선택한 상자로 화면을 옮긴다 (상자를 가운데에, 너무 작게 보이면 읽을 수 있는 크기로 확대).
+ *  흐름도에서 직접 누른 상자는 이미 보이고 있으므로 옮기지 않는다 (누른 상자가 마우스 아래에서 달아나지 않게). */
+function FocusOn({ targetKey, skip }: { targetKey: string; skip: MutableRefObject<string | null> }) {
+  const rf = useReactFlow()
+  const ready = useNodesInitialized()
+  useEffect(() => {
+    if (!ready || !targetKey) return
+    const ids = targetKey.split('|')
+    if (skip.current && ids.includes(skip.current)) { skip.current = null; return }
+    skip.current = null
+    // 처음 그릴 때의 fitView가 끝난 뒤에 옮긴다
+    const id = requestAnimationFrame(() => {
+      const zoom = Math.max(rf.getZoom(), 0.85)
+      if (ids.length > 1) {
+        // 여러 상자: 모두 화면에 들어오게 (너무 크게 확대하지는 않는다)
+        void rf.fitView({ nodes: ids.map((x) => ({ id: x })), padding: 0.25, maxZoom: zoom, duration: 350 })
+        return
+      }
+      const n = rf.getInternalNode(ids[0])
+      if (!n) return
+      const w = n.measured.width ?? 0
+      const h = n.measured.height ?? 0
+      const { x, y } = n.internals.positionAbsolute
+      void rf.setCenter(x + w / 2, y + h / 2, { zoom, duration: 350 })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [targetKey, ready, rf, skip])
+  return null
+}
 import { layeredLayout } from './layout.ts'
 
 /** v1(이전판)과 v2(개정판) 업무 흐름도 노드 유형을 모두 지원한다 */
@@ -82,9 +112,14 @@ interface Props {
   /** 상자가 없는 빈 곳을 눌렀을 때 (흐름 전체 선택) */
   onPaneClick?: () => void
   flowKey: string
+  /** 선택한 상자(실행 중 상자 우선)가 바뀌면 그 상자로 화면을 옮긴다 */
+  focusActive?: boolean
 }
 
-export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers, onNodeClick, onPaneClick, flowKey }: Props) {
+export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers, onNodeClick, onPaneClick, flowKey, focusActive }: Props) {
+  const clicked = useRef<string | null>(null)
+  const ids = new Set(nodes.map((n) => n.id))
+  const focusKey = !focusActive ? '' : execId ? execId : [...(activeIds ?? [])].filter((x) => ids.has(x)).sort().join('|')
   const positions = useMemo(() => {
     if (nodes.every((n) => n.x !== undefined && n.y !== undefined)) {
       return Object.fromEntries(nodes.map((n) => [n.id, { x: n.x!, y: n.y! }]))
@@ -169,12 +204,13 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
       minZoom={0.3}
       nodesConnectable={false}
       nodesDraggable={false}
-      onNodeClick={(_, n) => onNodeClick?.(n.id)}
+      onNodeClick={(_, n) => { clicked.current = n.id; onNodeClick?.(n.id) }}
       onPaneClick={onPaneClick}
     >
       <Background gap={18} color="#e5e7eb" />
       <Controls showInteractive={false} />
       <FitOnMaximize options={FIT_OPTIONS} />
+      {focusActive && <FocusOn targetKey={focusKey} skip={clicked} />}
         </ReactFlow>
   )
 }
