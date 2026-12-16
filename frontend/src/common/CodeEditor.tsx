@@ -126,6 +126,15 @@ export default function CodeEditor({ path, value, language, highlights, reveal, 
       if (!line) return
       clickRef.current?.(line, { ctrl: e.event.ctrlKey || e.event.metaKey, column: e.target.position?.column ?? 0 })
     })
+    // 엔터 = 커서 위치를 왼쪽 클릭한 것과 같다 (Ctrl+엔터 = Ctrl+클릭: 정의로 이동). 방향키로 커서를 옮긴 뒤 쓴다
+    editor.onKeyDown((e) => {
+      if (e.keyCode !== monaco.KeyCode.Enter || e.altKey || e.shiftKey) return
+      const pos = editor.getPosition()
+      if (!pos) return
+      e.preventDefault()
+      e.stopPropagation()
+      clickRef.current?.(pos.lineNumber, { ctrl: e.ctrlKey || e.metaKey, column: pos.column })
+    })
     setReady(true)
   }
 
