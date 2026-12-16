@@ -3,6 +3,7 @@
 // - 지역 변수 · 매개변수 · 구조 분해 · catch 변수 · 함수 · 클래스 · import · Java 필드
 // - 같은 이름이 안쪽 범위에서 다시 선언되면(가려짐) 그 안의 사용은 따로 본다
 import { mask } from './analyzer.ts'
+import { pyIdentAt, pyImportLinkRange, pyImportTarget } from './identRefsPy.ts'
 import type { Project, SourceFile } from './types.ts'
 
 export interface Loc { line: number; col: number; len: number }
@@ -231,6 +232,7 @@ function lineCode(file: SourceFile, line: number) { return (file.lines[line - 1]
 
 /** 1-based (line, col) 위치의 이름이 어디서 정의되고 어디서 쓰이는지 */
 export function identAt(file: SourceFile, line: number, col: number, project?: Project | null): IdentInfo | null {
+  if (file.language === 'python') return pyIdentAt(file, line, col, project, projectDef) // 들여쓰기 범위 규칙이 달라 따로 본다
   if (!/^(java|javascript|typescript)$/.test(file.language) && !/\.(jsp|html?)$/i.test(file.path)) return null
   const ix = indexOf(file)
   const S = ix.S
@@ -408,6 +410,7 @@ export function importTargetFor(project: Project | null | undefined, file: Sourc
   if (!project) return null
   const done = (t: SourceFile, l: number) => ({ file: t.path, line: l, code: lineCode(t, l) })
 
+  if (file.language === 'python') return pyImportTarget(project, file, line, name)
   if (file.language === 'java') {
     const m = /^\s*import\s+(static\s+)?([\w.]+?)(\.\*)?\s*;/.exec(file.lines[line - 1] ?? '')
     if (!m) return null
@@ -465,6 +468,8 @@ export function importLinkAt(project: Project | null | undefined, file: SourceFi
   if (file.language === 'java') {
     const m = /^(\s*import\s+(?:static\s+)?)([\w.]+)/.exec(text)
     if (m) hit = { start: m[1].length + 1, end: m[1].length + m[2].length + 1 }
+  } else if (file.language === 'python') {
+    hit = pyImportLinkRange(text)
   } else {
     const re = /(['"`])([^'"`\n]+)\1/g
     for (let m = re.exec(text); m; m = re.exec(text)) {

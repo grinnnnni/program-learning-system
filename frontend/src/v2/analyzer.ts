@@ -15,7 +15,7 @@ const EXT_LANG: Record<string, string> = {
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
   prisma: 'plaintext', properties: 'ini', yml: 'yaml', yaml: 'yaml', json: 'json',
-  css: 'css', scss: 'scss', less: 'less',
+  css: 'css', scss: 'scss', less: 'less', py: 'python',
 }
 export const SUPPORTED_EXT = Object.keys(EXT_LANG)
 
@@ -37,7 +37,8 @@ export function languageOf(path: string): string {
 // ---------------------------------------------------------------------------
 export interface Masked { code: string[]; bare: string[] }
 
-export function mask(lines: string[], opts: { lineComment?: boolean; backtick?: boolean; html?: boolean } = {}): Masked {
+export function mask(lines: string[], opts: { lineComment?: boolean; backtick?: boolean; html?: boolean; python?: boolean } = {}): Masked {
+  if (opts.python) return maskPython(lines)
   const lineComment = opts.lineComment ?? true
   const code: string[] = []
   const bare: string[] = []
@@ -71,6 +72,42 @@ export function mask(lines: string[], opts: { lineComment?: boolean; backtick?: 
         c += ' '.repeat(rest); b += ' '.repeat(rest); break
       }
       if (ch === '"' || ch === "'" || (opts.backtick && ch === '`')) { str = ch; c += ch; b += ch; i++; continue }
+      c += ch; b += ch; i++
+    }
+    code.push(c)
+    bare.push(b)
+  }
+  return { code, bare }
+}
+
+/**
+ * Python 판: # 주석, '…' "…" 문자열, 여러 줄 문자열 '''…''' """…""" 를 지운다.
+ * (// 는 Python에서 나눗셈 연산자라 주석이 아니다)
+ */
+function maskPython(lines: string[]): Masked {
+  const code: string[] = []
+  const bare: string[] = []
+  let triple: string | null = null // 여러 줄 문자열 안이면 닫는 따옴표 ''' 또는 """
+  for (const line of lines) {
+    let c = ''
+    let b = ''
+    let str: string | null = null
+    let i = 0
+    while (i < line.length) {
+      const ch = line[i]
+      if (triple || str) {
+        // 문자열 안: \ 다음 글자는 건너뛰고, 닫는 따옴표를 만나면 끝
+        if (ch === '\\') { const w = Math.min(2, line.length - i); c += line.slice(i, i + w); b += ' '.repeat(w); i += w; continue }
+        if (triple && line.startsWith(triple, i)) { c += triple; b += triple; i += 3; triple = null; continue }
+        if (str && ch === str) { str = null; c += ch; b += ch; i++; continue }
+        c += ch; b += ' '; i++; continue
+      }
+      if (ch === '#') {
+        const rest = line.length - i
+        c += ' '.repeat(rest); b += ' '.repeat(rest); break
+      }
+      if (line.startsWith("'''", i) || line.startsWith('"""', i)) { triple = line.slice(i, i + 3); c += triple; b += triple; i += 3; continue }
+      if (ch === '"' || ch === "'") { str = ch; c += ch; b += ch; i++; continue }
       c += ch; b += ch; i++
     }
     code.push(c)

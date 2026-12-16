@@ -1154,3 +1154,50 @@ button.vtab { background: none; border-left: none; border-right: none; font-fami
 .vmenu-item:hover { background: #f3f6fb; }
 .vmenu-item.on { background: #eaf3ff; }
 .vmenu-item.on b { color: #3399ff; }
+
+/* 흐름도 작은 지도 (오른쪽 아래) */
+.react-flow__minimap.flow-minimap { width: 150px; height: 110px; margin: 8px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 2px 8px rgba(15, 23, 42, .12); }
+.react-flow__minimap.flow-minimap svg { width: 100%; height: 100%; }
+@media (max-width: 900px) { .react-flow__minimap.flow-minimap { width: 110px; height: 80px; } }
+
+/* 데이터 따라가기 패널 (오른쪽에 떠 있는 패널) */
+.ident-bar .df-open { border-color: #7c3aed; color: #6d28d9; background: #f5f3ff; }
+.df-panel { position: fixed; top: 64px; right: 12px; bottom: 12px; width: 420px; max-width: calc(100vw - 24px); z-index: 1500; display: flex; flex-direction: column;
+  background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 36px rgba(15, 23, 42, .22); }
+.df-head { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.df-head > div { flex: 1; min-width: 0; }
+.df-title { font-weight: 800; font-size: 14px; }
+.df-title code { font-family: var(--mono); color: #6d28d9; background: #f5f3ff; padding: 1px 6px; border-radius: 5px; }
+.df-sub { margin-top: 3px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.df-body { flex: 1; overflow: auto; padding: 8px 12px 12px; }
+.df-section h4 { margin: 10px 0 6px; font-size: 13px; }
+.df-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.df-hop { position: relative; }
+.df-hop + .df-hop::before { content: '↓'; position: absolute; top: -9px; left: 12px; font-size: 10px; color: #9ca3af; }
+.df-hop-btn { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 7px 9px; text-align: left; cursor: pointer; background: #fff;
+  border: 1px solid var(--border); border-left: 4px solid #9ca3af; border-radius: 8px; }
+.df-hop-btn:hover { background: #f8fafc; border-color: #93c5fd; }
+.df-hop-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+.df-kind { font-weight: 700; }
+.df-renamed { padding: 0 6px; border-radius: 999px; background: #fef3c7; color: #92400e; font-weight: 700; font-family: var(--mono); font-size: 11px; }
+.df-loc { margin-left: auto; font-family: var(--mono); color: var(--muted); }
+.df-text { font-size: 12.5px; line-height: 1.5; color: var(--text); }
+.df-code { font-family: var(--mono); font-size: 11.5px; color: #374151; background: #f6f7f9; padding: 2px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.df-hop.k-param .df-hop-btn, .df-hop.k-arg .df-hop-btn { border-left-color: #2563eb; }
+.df-hop.k-import .df-hop-btn { border-left-color: #0891b2; }
+.df-hop.k-return .df-hop-btn, .df-hop.k-assign .df-hop-btn { border-left-color: #16a34a; }
+.df-hop.k-state .df-hop-btn { border-left-color: #db2777; }
+.df-hop.k-destructure .df-hop-btn { border-left-color: #ea580c; }
+.df-hop.k-http .df-hop-btn, .df-hop.k-response .df-hop-btn { border-left-color: #7c3aed; background: #faf8ff; }
+.df-hop.k-external .df-hop-btn { border-left-color: #6b7280; }
+.df-hop.k-origin .df-hop-btn { border-left-color: #f59e0b; }
+.df-here { margin: 10px 0; padding: 8px 10px; border: 2px solid #7c3aed; border-radius: 9px; background: #f5f3ff; cursor: pointer; }
+.df-here-label { font-size: 12px; font-weight: 700; color: #5b21b6; margin-bottom: 3px; }
+.df-here code { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.df-note { font-size: 11.5px; color: var(--muted); margin: 6px 0; line-height: 1.5; }
+.df-guide-toggle { margin-top: 12px; padding: 0; border: none; background: none; font-size: 12.5px; font-weight: 700; color: #374151; cursor: pointer; }
+.df-guide { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 5px 10px; font-size: 12px; line-height: 1.5; }
+.df-guide dt { font-weight: 700; white-space: nowrap; }
+.df-guide dd { margin: 0; }
+.df-guide code { font-family: var(--mono); font-size: 11.5px; background: #f3f4f6; padding: 0 3px; border-radius: 3px; }
+@media (max-width: 900px) { .df-panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 70vh; } }

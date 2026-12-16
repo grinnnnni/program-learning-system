@@ -70,7 +70,7 @@ export function innermostFn(ff: FileFns, line: number): CodeSymbol | null {
 }
 
 /** 흐름도로 그릴 수 있는 코드 파일의 함수인가 (XML 매퍼 · SQL 등 제외) */
-export const flowable = (s: CodeSymbol) => !!s.file && /\.(java|kt|[cm]?[jt]sx?|html?|jspf?|vue|svelte|ejs)$/i.test(s.file)
+export const flowable = (s: CodeSymbol) => !!s.file && /\.(java|kt|[cm]?[jt]sx?|html?|jspf?|vue|svelte|ejs|py)$/i.test(s.file)
 
 /** 호출처럼 보여도 함수 호출이 아닌 키워드 */
 const CALL_SKIP = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'typeof', 'new', 'super', 'await', 'sizeof', 'synchronized', 'do', 'else', 'try'])

@@ -1,4 +1,4 @@
-"""AST 기반 업무 흐름 '초안' 생성기 (Java · JavaScript · TypeScript 공용)
+"""AST 기반 업무 흐름 '초안' 생성기 (Java · JavaScript · TypeScript · Python 공용)
 
 진입점(Controller 메서드 / Express 라우트 / Nest 핸들러)부터 호출을 따라가며
   조건문 → CONDITION, throw / 4xx·5xx 응답 → ERROR, DB 접근 → DATABASE,
@@ -13,12 +13,17 @@ from typing import Any
 from tree_sitter import Node
 
 from .context import Ctx
+from .java import sql_op
 from .tsutil import field as fld, txt
 
 SQL_KO = {"SELECT": "데이터 조회", "INSERT": "데이터 저장", "UPDATE": "데이터 수정", "DELETE": "데이터 삭제"}
 LOOP_TYPES = ("for_statement", "enhanced_for_statement", "for_in_statement", "while_statement", "do_statement")
-SKIP_TYPES = ("comment", "line_comment", "block_comment", "empty_statement", "{", "}")
-RESPONSE_RE = re.compile(r"\b(res|reply|response|ctx)\s*\.\s*(status|json|send|sendStatus|render|redirect|end)\b|NextResponse\.|Response\.json|new Response\(")
+SKIP_TYPES = ("comment", "line_comment", "block_comment", "empty_statement", "{", "}",
+              "pass_statement", "docstring", "import_statement", "import_from_statement")  # 뒤의 넷은 Python
+RESPONSE_RE = re.compile(r"\b(res|reply|response|ctx)\s*\.\s*(status|json|send|sendStatus|render|redirect|end)\b|NextResponse\.|Response\.json|new Response\("
+                         r"|\b(jsonify|make_response|render_template|redirect|JSONResponse|HTMLResponse|RedirectResponse)\(")
+# Python: raise HTTPException(404, ...) / raise HTTPException(status_code=404) / abort(404) → 오류 응답
+PY_HTTP_ERROR = re.compile(r"\b(?:HTTPException|abort)\(\s*(?:status_code\s*=\s*)?(?:status\.HTTP_)?(\d{3})")
 STATUS_RE = re.compile(r"(?:status|sendStatus)\(\s*(\d{3})")
 
 
@@ -58,6 +63,11 @@ class FlowGen:
                   "화면에서 사용자가 요청을 보낸다." if view_ranges else "요청이 진입점에 도착한다.")
         if entry["kind"] == "route" and entry["id"] in self.nodes:
             self.walk_route(entry)
+        elif entry["kind"] == "route":
+            # 라우트 자체의 구문이 없으면(한 함수가 여러 주소에 걸린 Python 라우트 등) 핸들러를 따라간다
+            for c in self.calls_from.get(entry["id"], []):
+                if c["text"].startswith("handler"):
+                    self.walk_symbol(c["to"], True, 0)
         else:
             self.walk_symbol(entry["id"], True, 0)
         unhandled = [nid for nid, _ in self.throws if nid not in self.handled]
@@ -147,6 +157,13 @@ class FlowGen:
         elif t == "else_clause":
             for c in st.named_children:
                 self.stmt(sym, c, off, is_entry, depth)
+        elif t == "with_statement":  # Python: with open(p) as f: ... → 머리의 호출을 보고 본문으로
+            for c in st.named_children:
+                if c.type == "with_clause":
+                    self.process_calls(sym, c, off, depth)
+            body = fld(st, "body")
+            if body is not None:
+                self.walk_block(sym, body, off, is_entry, depth)
         else:
             self.statement(sym, st, off, is_entry, depth, is_return=t == "return_statement")
 
@@ -190,14 +207,18 @@ class FlowGen:
         ranges = [r for i, r in enumerate(ranges) if r not in ranges[:i] and not any(
             o["file"] == r["file"] and o["start"] <= r["start"] and r["end"] <= o["end"] for o in ranges[:i])]
         op = SQL_KO.get(sql.get("sqlType", "") if sql else "", "DB 접근")
+        if not sqls and callee["file"].endswith(".py"):  # SQL을 못 찾은 Python 저장소 메서드: 이름으로 짐작 (find_* → 조회, save → 저장)
+            op = SQL_KO[sql_op(callee["name"])]
         self.emit("DATABASE", f"{op}{': ' + ', '.join(dict.fromkeys(tables)) if tables else ''}", ranges,
                   f"{callee['name']}" + (f" — {short(sql.get('sqlText') or '', 80)}" if sql else ""))
 
     # --------------------------------------------------------------
-    def if_(self, sym: dict, st: Node, off: int, is_entry: bool, depth: int) -> None:
+    def if_(self, sym: dict, st: Node, off: int, is_entry: bool, depth: int, alts: list[Node] | None = None) -> None:
         cond = fld(st, "condition")
         cons = fld(st, "consequence")
-        alt = fld(st, "alternative")
+        if alts is None:
+            alts = st.children_by_field_name("alternative")
+        alt = alts[0] if alts else None
         if cond is not None:
             self.process_calls(sym, cond, off, depth)
         ctext = txt(cond).strip()
@@ -212,7 +233,10 @@ class FlowGen:
             self.stmt(sym, cons, off, is_entry, depth)
         after_then = self.prev
         self.prev = [{"id": cid, "label": "FALSE", "kind": "false"}]
-        if alt is not None:
+        if alt is not None and alt.type == "elif_clause":
+            # Python: if ... elif ... else — elif는 '거짓일 때의 다음 if'로 이어 붙인다
+            self.if_(sym, alt, off, is_entry, depth, alts[1:])
+        elif alt is not None:
             inner = alt.named_children[0] if alt.type == "else_clause" and alt.named_children else alt
             self.stmt(sym, inner, off, is_entry, depth)
         self.prev = after_then + self.prev
@@ -224,7 +248,7 @@ class FlowGen:
         if body is not None:
             self.walk_block(sym, body, off, is_entry, depth)
         merged = self.prev
-        catches = [c for c in st.named_children if c.type == "catch_clause"]
+        catches = [c for c in st.named_children if c.type in ("catch_clause", "except_clause")]
         h = fld(st, "handler")
         if h is not None and h not in catches:
             catches.append(h)
@@ -235,14 +259,21 @@ class FlowGen:
                     ct = next((x for x in n.named_children if x.type == "catch_type"), None)
                     if ct is not None:
                         types = [txt(x).split(".")[-1] for x in ct.named_children]
-            catch_all = not types or any(t in ("Exception", "RuntimeException", "Throwable", "Error") for t in types)
+            if cc.type == "except_clause":  # Python: except (A, B) as e:
+                head = next((x for x in cc.named_children if x.type != "block"), None)
+                if head is not None and head.type == "as_pattern":
+                    head = head.named_children[0] if head.named_children else None
+                if head is not None:
+                    items = head.named_children if head.type == "tuple" else [head]
+                    types = [txt(x).split(".")[-1] for x in items]
+            catch_all = not types or any(t in ("Exception", "RuntimeException", "Throwable", "Error", "BaseException") for t in types)
             incoming = [nid for nid, tt in self.throws[mark:] if catch_all or tt in types]
             self.handled.update(incoming)
             self.prev = ([{"id": nid, "label": "예외", "kind": "error"} for nid in incoming]
                          or [{**b, "label": "예외 발생 시", "kind": "error"} for b in before])
             self.emit("ERROR", f"예외 처리: {' | '.join(types) if types else 'catch'}", [self.rng(sym, cc, off)],
                       "catch 블록에서 예외를 받아 처리한다.")
-            cbody = fld(cc, "body")
+            cbody = fld(cc, "body") or next((x for x in cc.named_children if x.type == "block"), None)
             if cbody is not None:
                 self.walk_block(sym, cbody, off, is_entry, depth)
             merged = merged + self.prev
@@ -258,6 +289,8 @@ class FlowGen:
     def loop(self, sym: dict, st: Node, off: int, is_entry: bool, depth: int) -> None:
         body = fld(st, "body")
         header = txt(st).split("{")[0].strip()
+        if not header.endswith(")") and "\n" in header:  # Python: for x in xs: 의 첫 줄
+            header = header.split("\n")[0].rstrip(":").strip()
         lid = self.emit("CONDITION", f"반복: {short(header, 36)}", [self.rng(sym, st, off)], "조건을 만족하는 동안 블록을 반복 실행한다.")
         self.prev = [{"id": lid, "label": "반복", "kind": "true"}]
         if body is not None:
@@ -272,11 +305,20 @@ class FlowGen:
         had = self.process_calls(sym, st, off, depth)
         text = re.sub(r"\s+", " ", txt(st)).strip()
         r = self.rng(sym, st, off)
-        if st.type == "throw_statement":
-            exc = re.search(r"new\s+([\w.]+)", text)
+        py_err = PY_HTTP_ERROR.search(text) if st.type == "raise_statement" or text.startswith("abort(") else None
+        if py_err and is_entry:
+            nid = self.emit("ERROR", f"오류 응답 {py_err.group(1)}", [r], short(text, 80))
+            self.terminals.append({"id": nid, "kind": "error"})
+            self.prev = []
+            return
+        if st.type in ("throw_statement", "raise_statement"):
+            exc = re.search(r"(?:new|raise)\s+([\w.]+)", text)
             msg = re.search(r"\(\s*['\"`]([^'\"`]+)", text)
             et = exc.group(1).split(".")[-1] if exc else "Error"
-            nid = self.emit("ERROR", f"거절: {short(msg.group(1), 30)}" if msg else f"예외 발생: {et}", [r], f"{et} 예외를 던져 처리를 중단한다.")
+            label = f"거절: {short(msg.group(1), 30)}" if msg else f"예외 발생: {et}"
+            if py_err:  # 안쪽 함수의 raise HTTPException(404) 도 그대로 오류 응답이 된다
+                label = f"오류 응답 {py_err.group(1)}"
+            nid = self.emit("ERROR", label, [r], f"{et} 예외를 던져 처리를 중단한다.")
             self.throws.append((nid, et))
             self.prev = []
             return
@@ -302,7 +344,7 @@ class FlowGen:
                 self.terminals.append({"id": nid, "kind": "normal"})
             self.prev = []
             return
-        if not had and sym["layer"] == "SERVICE" and not is_return and text and not text.startswith(("//", "/*")):
+        if not had and sym["layer"] == "SERVICE" and not is_return and text and not text.startswith(("//", "/*", "#")):
             la = self.last_action
             if la and len(self.prev) == 1 and self.prev[0]["id"] == la[0] and la[1] == sym["id"]:
                 n = next(x for x in self.out_nodes if x["id"] == la[0])

@@ -1,10 +1,11 @@
 // 문법 학습: 문법 항목 설명과 파일 안의 사용 위치 찾기
 import { mask } from './analyzer.ts'
 import type { SyntaxKind } from './syntaxFlow.ts'
+import { PY_ONLY, PY_SHARED } from './syntaxCatalogPy.ts'
 import type { SourceFile } from './types.ts'
 
 /** 문법 목록을 나누는 문서 종류 */
-export type SynLang = 'java' | 'js' | 'html' | 'jsp' | 'css' | 'xml' | 'sql' | 'yaml' | 'props' | 'json'
+export type SynLang = 'java' | 'js' | 'py' | 'html' | 'jsp' | 'css' | 'xml' | 'sql' | 'yaml' | 'props' | 'json'
 type DocText = Pick<SyntaxDoc, 'name' | 'desc' | 'role' | 'caution' | 'example'>
 
 export interface SyntaxDoc {
@@ -13,6 +14,8 @@ export interface SyntaxDoc {
   group: string
   langs: SynLang[]
   re?: RegExp // bare(문자열·주석 제거) 줄에서 찾는다 (raw면 원래 줄)
+  /** 언어마다 다른 찾기 규칙 (Python의 if 는 괄호 없이 if x: 로 쓴다) */
+  reBy?: Partial<Record<SynLang, RegExp>>
   /** 문자열 · 주석을 지우지 않은 줄에서 찾는다 (마크업 · 설정 파일) */
   raw?: boolean
   /** 언어마다 다르게 보여줄 이름 · 설명 (Java와 JS가 함께 쓰는 항목) */
@@ -364,6 +367,17 @@ export const SYNTAX: SyntaxDoc[] = [
     role: '프로젝트가 어떤 기술(React · Express …)로 만들어졌는지 한눈에 알 수 있다.' },
 ]
 
+// Python: 같은 개념의 항목에는 Python 이름 · 설명 · 찾는 규칙을 덧붙이고, Python에만 있는 항목은 뒤에 더한다 (syntaxCatalogPy.ts)
+for (const doc of SYNTAX) {
+  const py = PY_SHARED[doc.id]
+  if (!py) continue
+  const { re, ...text } = py
+  doc.langs = [...doc.langs, 'py']
+  doc.reBy = { ...doc.reBy, py: re }
+  doc.by = { ...doc.by, py: text }
+}
+SYNTAX.push(...PY_ONLY.map((d) => ({ ...d, langs: ['py' as SynLang] })))
+
 /** 흐름도 노드 종류 → 문법 항목 */
 export const KIND_DOC: Partial<Record<SyntaxKind, string>> = {
   if: 'if', switch: 'switch', for: 'for', foreach: 'foreach', while: 'while', do: 'while',
@@ -375,6 +389,7 @@ export const KIND_DOC: Partial<Record<SyntaxKind, string>> = {
 export function synLangOf(f: SourceFile): SynLang | null {
   const ext = f.path.split('.').pop()?.toLowerCase() ?? ''
   if (f.language === 'java') return 'java'
+  if (f.language === 'python') return 'py'
   if (f.language === 'javascript' || f.language === 'typescript') return 'js'
   if (ext === 'jsp' || ext === 'jspf') return 'jsp'
   if (ext === 'html' || ext === 'htm') return 'html'
@@ -389,7 +404,7 @@ export function synLangOf(f: SourceFile): SynLang | null {
 
 /** 문서 종류 이름 (빈 목록 안내 · 제목용) */
 export const SYN_LANG_LABEL: Record<SynLang, string> = {
-  java: 'Java', js: 'JavaScript · TypeScript', html: 'HTML', jsp: 'JSP', css: 'CSS', xml: 'XML', sql: 'SQL', yaml: 'YAML 설정', props: 'properties 설정', json: 'JSON',
+  java: 'Java', js: 'JavaScript · TypeScript', py: 'Python', html: 'HTML', jsp: 'JSP', css: 'CSS', xml: 'XML', sql: 'SQL', yaml: 'YAML 설정', props: 'properties 설정', json: 'JSON',
 }
 
 /** 줄 · 칸 위치를 유지한 채 글자를 공백으로 */
@@ -437,7 +452,7 @@ export function syntaxUsage(file: SourceFile): { doc: SyntaxDoc; lines: number[]
   type Region = { lang: SynLang; bare: string[]; code: string[]; raw: string[] }
   const regions: Region[] = []
   const codeRegion = (l: SynLang, lines: string[], js: boolean): Region => {
-    const m = mask(lines, { backtick: js })
+    const m = mask(lines, { backtick: js, python: l === 'py' })
     return { lang: l, bare: m.bare, code: m.code, raw: lines }
   }
   // CSS: /* */ 주석(SCSS · LESS는 // 주석도)을 지운다. url(http://…)의 //는 남긴다
@@ -445,7 +460,7 @@ export function syntaxUsage(file: SourceFile): { doc: SyntaxDoc; lines: number[]
     const t = lines.join('\n').replace(/\/\*[\s\S]*?\*\//g, blank).split('\n').map((l) => l.replace(/(^|[^:])\/\/.*$/, (x) => blank(x)))
     return { lang: 'css', bare: t, code: t, raw: t }
   }
-  if (lang === 'java' || lang === 'js') regions.push(codeRegion(lang, file.lines, lang === 'js'))
+  if (lang === 'java' || lang === 'js' || lang === 'py') regions.push(codeRegion(lang, file.lines, lang === 'js'))
   else if (lang === 'css') regions.push(cssRegion(file.lines))
   else if (lang === 'html' || lang === 'jsp') {
     const { js, css, markup } = splitScript(file.lines)
@@ -470,7 +485,7 @@ export function syntaxUsage(file: SourceFile): { doc: SyntaxDoc; lines: number[]
   for (const doc of SYNTAX) {
     if (!doc.re) continue
     if ((doc.id === 'jsx' || doc.id === 'hook') && !isJsx) continue
-    if (doc.id === 'types' && !isTs) continue
+    if (doc.id === 'types' && !isTs && lang !== 'py') continue // 타입 표기: TS · Python(타입 힌트)
     for (const r of regions) {
       if (!doc.langs.includes(r.lang)) continue
       // SQL 항목은 .sql 파일 또는 매퍼 XML의 SQL 부분에서만
@@ -478,7 +493,7 @@ export function syntaxUsage(file: SourceFile): { doc: SyntaxDoc; lines: number[]
       if (isSql && r.lang === 'xml' && !sqlInXml) continue
       const src = isSql && r.lang === 'xml' ? sqlInXml! : doc.raw ? r.raw : doc.id === 'template' ? r.code : r.bare
       src.forEach((l, i) => {
-        if (!doc.re!.test(l)) return
+        if (!(doc.reBy?.[r.lang] ?? doc.re!).test(l)) return
         const e = byId.get(doc.id) ?? { doc: forLang(doc, r.lang), lines: new Set<number>() }
         e.lines.add(i + 1)
         byId.set(doc.id, e)

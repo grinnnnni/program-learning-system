@@ -25,6 +25,7 @@ import { evalOrder, meaningOf } from '../stmtMeaning.ts'
 import { callsIn as callsInRange, fileFunctions, stepTargets, type CallTarget, type FileFns } from '../fnIndex.ts'
 import { buildSyntaxFlow, fnTitle, FN_KINDS, isCssFile, isLocalSymbol, isTopSymbol, localBase, type SNode, type SStmt, type SyntaxFlow } from '../syntaxFlow.ts'
 import IdentBar, { useIdent } from '../components/IdentBar.tsx'
+import DataFlowPanel from '../components/DataFlowPanel.tsx'
 import type { FlowTipLine } from '../../common/FlowCanvas.tsx'
 import { fileName } from '../views/shared.ts'
 import { LAYER_INFO, type CodeSymbol } from '../types.ts'
@@ -296,6 +297,7 @@ function SyntaxScreen() {
 
   return (
     <div className="app syntax-page">
+      <DataFlowPanel />
       <Topbar tab="syntax" right={<>
         <Link className="btn small back-link" to="/v2/overview" aria-label="메인화면으로 이동" {...homeTip.handlers}><HomeIcon />메인화면</Link>
         {homeTip.tip}
@@ -334,7 +336,7 @@ function SyntaxScreen() {
               {file && layerTip.tip}
                   {execNode && <span className="simulated">따라가기 {path!.length}단계</span>}
                 </div>
-                {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
+                {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} onTrace={ident.trace} />}
                 <div className="grow">
                   {file ? <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} onAskAi={(s, e) => { const c = codeContext(p, file.path, s, e); if (c) { useAiLearn.getState().setCode(c, true); navigate('/v2/ai') } }} />
                     : <div className="empty">왼쪽 탐색기에서 파일을 선택하세요.</div>}
@@ -367,7 +369,7 @@ function SyntaxScreen() {
                 </div>
                 <div className="grow">
                   {flow ? (
-                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} onPaneClick={onPaneClick} focusActive />
+                    <FlowCanvas flowKey={fnKey} nodes={tipNodes} edges={flow.edges} activeIds={activeIds} execId={execNode?.id ?? null} onNodeClick={onNodeClick} onPaneClick={onPaneClick} focusActive minimap />
                   ) : (
                     <div className="empty">함수가 있는 파일(탐색기의 ● 표시)을 열면 그 함수의 실행 구조(조건 · 반복 · 예외 · 반환)를 순서도로 보여줍니다.<br />이 파일은 코드 라인을 눌러 문법 설명을 볼 수 있습니다.</div>
                   )}

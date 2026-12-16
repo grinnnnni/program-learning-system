@@ -22,6 +22,8 @@ function split(f: SourceFile): { code: string[]; comment: string[] } {
   let code: string[]
   if (['java', 'kt', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'c', 'cpp', 'cs', 'go', 'scss', 'less'].includes(ext)) {
     code = mask(f.lines, { backtick: !['java', 'kt', 'c', 'cpp', 'cs', 'go'].includes(ext) }).code
+  } else if (ext === 'py') {
+    code = mask(f.lines, { python: true }).code
   } else if (['jsp', 'html', 'htm', 'vue'].includes(ext)) {
     code = mask(f.lines, { html: true, backtick: true }).code
   } else if (['xml', 'svg'].includes(ext)) {

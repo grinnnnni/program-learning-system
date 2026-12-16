@@ -1,14 +1,15 @@
 // 문법 학습 ③: 파일이 쓰는 외부 라이브러리 · API
-// 1) import(Java import · JS import/require)로 어떤 라이브러리의 무엇을 쓰는지 찾는다 (프로젝트 안의 코드는 제외)
+// 1) import(Java import · JS import/require · Python import/from)로 어떤 라이브러리의 무엇을 쓰는지 찾는다 (프로젝트 안의 코드는 제외)
 // 2) 자주 쓰는 라이브러리는 설명 사전(LIBS)으로 설명한다. 사전에 없는 것은 "어디서 온 무엇인지" + 문서 링크만 보여준다.
 // ※ 사전 설명은 일반적인 지식으로 작성한 학습용 설명이다. 버전별 차이는 다루지 않는다.
 import { mask } from './analyzer.ts'
 import type { SyntaxDoc } from './syntaxCatalog.ts'
 import type { Project, SourceFile } from './types.ts'
+import { PY_LIBS, PY_PKG_NAME, PY_STDLIB, pyImports } from './libCatalogPy.ts'
 
 export const LIB_GROUP = '라이브러리 · API'
 
-interface LibEntry {
+export interface LibEntry {
   id: string
   name: string
   lib: string
@@ -22,6 +23,10 @@ interface LibEntry {
   jsNames?: string[]
   /** JS: import 없이 쓰는 전역 이름 */
   jsGlobal?: string[]
+  /** Python: 모듈 이름 (정확히 같거나, 정규식) */
+  py?: string | RegExp
+  /** Python: from 모듈 import 이름 중 이 항목에 해당하는 것 (없으면 모듈 전체) */
+  pyNames?: string[]
   desc: string
   role: string
   caution?: string
@@ -322,6 +327,25 @@ function projectPackages(p: Project): string[] {
   return v
 }
 
+LIBS.push(...PY_LIBS)
+
+/** 프로젝트 안의 파이썬 모듈 최상위 이름 (폴더 · 파일 이름) — 이 이름으로 시작하는 import는 외부 라이브러리가 아니다 */
+const projPyCache = new WeakMap<Project, Set<string>>()
+function projectPyNames(p: Project): Set<string> {
+  let v = projPyCache.get(p)
+  if (!v) {
+    v = new Set()
+    for (const f of p.files) {
+      if (f.language !== 'python') continue
+      const segs = f.path.replace(/\\/g, '/').split('/')
+      segs[segs.length - 1] = segs[segs.length - 1].replace(/\.py$/, '')
+      for (const sg of segs) if (sg && sg !== '__init__') v.add(sg)
+    }
+    projPyCache.set(p, v)
+  }
+  return v
+}
+
 const matchJava = (fqn: string, pattern: string) =>
   pattern.endsWith('.*') ? fqn.startsWith(pattern.slice(0, -1)) : fqn === pattern
 
@@ -335,9 +359,10 @@ export function libUsage(file: SourceFile, p: Project | null): { doc: SyntaxDoc;
   if (hit) return hit
   const isJava = file.language === 'java'
   const isJs = file.language === 'javascript' || file.language === 'typescript'
-  if (!isJava && !isJs) { cache.set(file.lines, []); return [] }
+  const isPy = file.language === 'python'
+  if (!isJava && !isJs && !isPy) { cache.set(file.lines, []); return [] }
 
-  const { bare } = mask(file.lines, { backtick: isJs })
+  const { bare } = mask(file.lines, isPy ? { python: true } : { backtick: isJs })
   // 문자열 · 주석을 지운 줄 (import 줄은 사용 위치에서 뺀다)
   const importLines = new Set<number>()
   type Hit = { entry?: LibEntry; key: string; name: string; lib: string; docs: string; names: Set<string>; lines: Set<number>; methods: Set<string> }
@@ -381,6 +406,36 @@ export function libUsage(file: SourceFile, p: Project | null): { doc: SyntaxDoc;
       if (!bare.some((l) => new RegExp(`(?<![\\w$.])${g}\\s*\\.`).test(l))) continue
       const h = hitFor(e.id, () => ({ entry: e, key: e.id, name: e.name, lib: e.lib, docs: e.docs }))
       scan(h, g)
+    }
+  } else if (isPy) {
+    const internal = p ? projectPyNames(p) : new Set<string>()
+    const imps = pyImports(bare)
+    const importedNames = new Set(imps.flatMap((im) => im.locals.map((lc) => lc.local)))
+    imps.forEach((im) => { for (let k = im.line; k <= im.end; k++) importLines.add(k) })
+    for (const im of imps) {
+      const top = im.module.split('.')[0]
+      // 상대 import(from . import x)와 프로젝트 안 모듈은 제외
+      if (im.level > 0 || !top || (internal.has(top) && !PY_STDLIB.has(top))) continue
+      const forMod = LIBS.filter((e) => e.py && (typeof e.py === 'string' ? e.py === im.module : e.py.test(im.module)))
+      for (const lc of im.locals) {
+        const entry = forMod.find((e) => e.pyNames?.includes(lc.imported)) ?? forMod.find((e) => !e.pyNames)
+        const std = PY_STDLIB.has(top)
+        const key = entry ? entry.id : (std ? 'pystd:' : 'pypi:') + top
+        const h = hitFor(key, () => entry
+          ? { entry, key, name: entry.name, lib: entry.lib, docs: entry.docs }
+          : std
+            ? { key, name: top, lib: `Python 표준 (${top})`, docs: `https://docs.python.org/ko/3/library/${top === '__future__' ? '__future__' : top}.html` }
+            : { key, name: top, lib: '외부 라이브러리 (PyPI)', docs: `https://pypi.org/project/${PY_PKG_NAME[top] ?? top.replace(/_/g, '-')}/` })
+        if (lc.local) {
+          scan(h, lc.local)
+          // 모듈 최상위에서 만든 객체도 같은 라이브러리로 본다: router = APIRouter(…) → @router.get, logger = logging.getLogger(…) → logger.info
+          const made = new RegExp(`^(\\w+)\\s*(?::[^=]+)?=\\s*${lc.local}\\s*[.(]`)
+          for (const l of bare) {
+            const mm = l.match(made)
+            if (mm && mm[1] !== lc.local && !importedNames.has(mm[1])) scan(h, mm[1])
+          }
+        } else h.lines.add(im.line)
+      }
     }
   } else {
     // import 문자열은 mask에서 지워지므로 원문에서 읽는다
@@ -427,8 +482,8 @@ export function libUsage(file: SourceFile, p: Project | null): { doc: SyntaxDoc;
         id: 'lib:' + h.key,
         name: e ? e.name : h.names.size ? `${[...h.names].slice(0, 4).join(' · ')}${h.names.size > 4 ? ' …' : ''} (${h.name})` : h.name,
         group: LIB_GROUP,
-        langs: [isJava ? 'java' : 'js'],
-        desc: e ? e.desc : `${h.lib.startsWith('Java 표준') ? 'Java 표준 라이브러리' : '프로젝트 밖에서 가져온 라이브러리'}의 ${[...h.names].slice(0, 4).join(', ') || h.name}입니다. 설명 사전에 없어 출처와 공식 문서 링크만 보여줍니다.`,
+        langs: [isJava ? 'java' : isPy ? 'py' : 'js'],
+        desc: e ? e.desc : `${h.lib.startsWith('Java 표준') ? 'Java 표준 라이브러리' : h.lib.startsWith('Python 표준') ? 'Python 표준 라이브러리' : '프로젝트 밖에서 가져온 라이브러리'}의 ${[...h.names].slice(0, 4).join(', ') || h.name}입니다. 설명 사전에 없어 출처와 공식 문서 링크만 보여줍니다.`,
         role: e ? e.role : '이 파일에서 쓰인 줄을 누르면 어떻게 쓰였는지 볼 수 있습니다.',
         caution: e?.caution,
         lib: h.lib,
@@ -439,7 +494,8 @@ export function libUsage(file: SourceFile, p: Project | null): { doc: SyntaxDoc;
     })
   }
   // 사전에 있는 항목 먼저, 그다음 사전에 없는 외부 라이브러리
-  out.sort((a, b) => Number(a.doc.id.startsWith('lib:pkg:') || a.doc.id.startsWith('lib:npm:')) - Number(b.doc.id.startsWith('lib:pkg:') || b.doc.id.startsWith('lib:npm:')))
+  const unlisted = (id: string) => /^lib:(pkg|npm|pystd|pypi):/.test(id)
+  out.sort((a, b) => Number(unlisted(a.doc.id)) - Number(unlisted(b.doc.id)))
   cache.set(file.lines, out)
   return out
 }

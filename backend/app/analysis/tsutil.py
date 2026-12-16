@@ -5,7 +5,7 @@ from functools import lru_cache
 import tree_sitter_language_pack as tslp
 from tree_sitter import Node, Parser
 
-GRAMMARS = ("java", "javascript", "typescript", "tsx")
+GRAMMARS = ("java", "javascript", "typescript", "tsx", "python")
 
 
 @lru_cache(maxsize=None)

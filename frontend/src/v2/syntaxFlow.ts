@@ -3,7 +3,10 @@
 // (코드를 실행하지 않는다. 문자열 · 주석은 mask()로 지운 뒤 구조만 본다)
 import type { FlowEdgeSpec, FlowNodeSpec } from '../common/FlowCanvas.tsx'
 import { mask } from './analyzer.ts'
+import { parsePythonSymbol, pythonHasTopCode } from './syntaxFlowPy.ts'
 import type { CodeSymbol, SourceFile } from './types.ts'
+
+const isPython = (file: SourceFile) => file.language === 'python'
 
 export type SyntaxKind =
   | 'start' | 'end' | 'statement' | 'call' | 'output'
@@ -53,6 +56,11 @@ export function topLevelSymbol(file: SourceFile, fns: CodeSymbol[]): CodeSymbol 
   if (/\.(css|scss|less)$/i.test(file.path)) {
     if (!file.content.includes('{')) return null
     return { id: file.path + TOP_SUFFIX, kind: 'function', name: '스타일 규칙 (위에서 아래로 적용)', file: file.path, start: 1, end: file.lines.length, layer: file.layer, annotations: [], params: '' }
+  }
+  // Python: 함수 · 클래스 밖의 코드(app = FastAPI() · app.include_router(…) 등)
+  if (isPython(file)) {
+    if (!pythonHasTopCode(file)) return null
+    return { id: file.path + TOP_SUFFIX, kind: 'function', name: '파일 최상위 코드', file: file.path, start: 1, end: file.lines.length, layer: file.layer, annotations: [], params: '' }
   }
   const html = isHtml(file)
   if (file.language !== 'javascript' && file.language !== 'typescript' && !html) return null
@@ -658,6 +666,8 @@ class Builder {
   endId = ''
   private lines: string[]
   private owner: string
+  /** Python이면 catch → except, switch → match 로 표시 */
+  py = false
 
   constructor(lines: string[], owner: string) { this.lines = lines; this.owner = owner }
 
@@ -754,7 +764,7 @@ class Builder {
       case 'try': {
         const T = this.add('try', 'try — 예외 감시 시작', st.s, st.s)
         this.link(cur, T)
-        const catchIds = st.catches.map((c) => this.add('catch', `catch (${squash(c.param || '오류', 34)})`, c.s, c.s))
+        const catchIds = st.catches.map((c) => this.add('catch', this.py ? `except ${squash(c.param || '(모든 예외)', 34)}` : `catch (${squash(c.param || '오류', 34)})`, c.s, c.s))
         catchIds.forEach((id) => this.edges.push({ id: `e${this.edges.length}`, source: T, target: id, label: '예외 발생 시', kind: 'error' }))
         const bodyEx = this.seq(st.body, [{ from: T }], { ...ctx, catches: catchIds.length ? catchIds : ctx.catches })
         const catchEx = st.catches.flatMap((c, k) => this.seq(c.body, [{ from: catchIds[k] }], ctx))
@@ -765,7 +775,7 @@ class Builder {
         return this.seq(st.fin.body, [{ from: F }], ctx)
       }
       case 'switch': {
-        const W = this.add('switch', `switch (${squash(st.expr, 36)})`, st.s, st.s, undefined, [{ text: st.expr, s: st.s, e: st.s }])
+        const W = this.add('switch', this.py ? `match ${squash(st.expr, 36)}` : `switch (${squash(st.expr, 36)})`, st.s, st.s, undefined, [{ text: st.expr, s: st.s, e: st.s }])
         this.link(cur, W)
         const brk: Pend[] = []
         let prev: Pend[] = []
@@ -832,13 +842,20 @@ class Builder {
   }
 }
 
-interface Parsed { P: Parser; stmts: Stmt[]; hasBody: boolean; local: { params: string } | null }
+interface Parsed { P?: Parser; stmts: Stmt[]; hasBody: boolean; local: { params: string } | null }
 
 /** 같은 파일을 여러 번 읽을 때(안쪽 함수 찾기) mask를 다시 하지 않는다 */
 const maskCache = new WeakMap<string[], ReturnType<typeof mask>>()
 
 /** 심볼의 본문을 구문 목록으로 읽는다 (보통 함수 · 파일 최상위 · 안쪽 함수) */
 function parseSymbol(file: SourceFile, fn: CodeSymbol): Parsed {
+  if (isPython(file)) {
+    // Python은 들여쓰기로 블록을 읽는 별도 해석기 (syntaxFlowPy.ts). 안쪽 함수 id 끝의 '줄:칸'에서 줄만 쓴다
+    const li = fn.id.lastIndexOf(LOCAL_SEP)
+    const localLine = li >= 0 ? Number(fn.id.slice(li + LOCAL_SEP.length).split(':')[0]) || null : null
+    const r = parsePythonSymbol(file, fn, { top: isTopSymbol(fn), localLine })
+    return { stmts: r.stmts, hasBody: r.hasBody, local: localLine != null ? { params: r.params } : null }
+  }
   const js = isJsLike(file)
   let masked = maskCache.get(file.lines)
   // HTML은 <script> 본문만 남기고 읽는다: 마크업 글자가 최상위 코드로 섞여 들어가지 않게
@@ -903,7 +920,7 @@ function defsIn(stmts: Stmt[], out: Extract<Stmt, { t: 'def' }>[] = []) {
  * 안쪽 함수 안의 안쪽 함수도 depth 단계까지 찾는다.
  */
 export function localFunctions(file: SourceFile, fn: CodeSymbol, depth = 3): CodeSymbol[] {
-  if (!isJsLike(file) || isTopSymbol(fn) && file.language !== 'javascript' && file.language !== 'typescript') return []
+  if (!isPython(file) && (!isJsLike(file) || isTopSymbol(fn) && file.language !== 'javascript' && file.language !== 'typescript')) return []
   const out: CodeSymbol[] = []
   for (const d of defsIn(parseSymbol(file, fn).stmts)) {
     for (const loc of d.locs!) {
@@ -1067,6 +1084,7 @@ export function buildSyntaxFlow(file: SourceFile, fn: CodeSymbol, locals: CodeSy
   if (isCssFile(file)) return buildCssFlow(file, fn)
   const { stmts, hasBody, local } = parseSymbol(file, fn)
   const B = new Builder(file.lines, fn.id)
+  B.py = isPython(file)
 
   const top = isTopSymbol(fn)
   const startId = top

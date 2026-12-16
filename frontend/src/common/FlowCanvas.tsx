@@ -1,27 +1,28 @@
 import {
-  Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow,
+  Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useNodesInitialized, useReactFlow,
   type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import FitOnMaximize from './FitOnMaximize.tsx'
 
 const FIT_OPTIONS = { padding: 0.15, maxZoom: 1.1 }
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 
-/** 선택한 상자로 화면을 옮긴다 (상자를 가운데에, 너무 작게 보이면 읽을 수 있는 크기로 확대).
- *  흐름도에서 직접 누른 상자는 이미 보이고 있으므로 옮기지 않는다 (누른 상자가 마우스 아래에서 달아나지 않게). */
-function FocusOn({ targetKey, skip }: { targetKey: string; skip: MutableRefObject<string | null> }) {
+/** 포커싱할 때의 확대 비율 */
+const FOCUS_ZOOM = 1.3
+
+/** 선택한 상자로 화면을 옮기고 확대한다 (상자를 가운데에, 최소 FOCUS_ZOOM 크기로). */
+function FocusOn({ targetKey, box }: { targetKey: string; box: RefObject<HTMLDivElement | null> }) {
   const rf = useReactFlow()
   const ready = useNodesInitialized()
   useEffect(() => {
     if (!ready || !targetKey) return
     const ids = targetKey.split('|')
-    if (skip.current && ids.includes(skip.current)) { skip.current = null; return }
-    skip.current = null
     // 처음 그릴 때의 fitView가 끝난 뒤에 옮긴다
     const id = requestAnimationFrame(() => {
-      const zoom = Math.max(rf.getZoom(), 0.85)
+      // 선택한 상자를 크게: 최소 FOCUS_ZOOM까지 확대 (사용자가 더 크게 보고 있었으면 그대로)
+      const zoom = Math.max(rf.getZoom(), FOCUS_ZOOM)
       if (ids.length > 1) {
-        // 여러 상자: 모두 화면에 들어오게 (너무 크게 확대하지는 않는다)
+        // 여러 상자: 모두 화면에 들어오게, 들어가는 한 최대 zoom까지 확대
         void rf.fitView({ nodes: ids.map((x) => ({ id: x })), padding: 0.25, maxZoom: zoom, duration: 350 })
         return
       }
@@ -30,10 +31,14 @@ function FocusOn({ targetKey, skip }: { targetKey: string; skip: MutableRefObjec
       const w = n.measured.width ?? 0
       const h = n.measured.height ?? 0
       const { x, y } = n.internals.positionAbsolute
-      void rf.setCenter(x + w / 2, y + h / 2, { zoom, duration: 350 })
+      // 패널이 좁으면 상자가 화면 안에 다 들어오는 크기까지만 확대
+      const vw = box.current?.clientWidth ?? 0
+      const vh = box.current?.clientHeight ?? 0
+      const fit = w && h && vw && vh ? Math.min((vw * 0.8) / w, (vh * 0.8) / h) : zoom
+      void rf.setCenter(x + w / 2, y + h / 2, { zoom: Math.max(Math.min(zoom, fit), 0.3), duration: 350 })
     })
     return () => cancelAnimationFrame(id)
-  }, [targetKey, ready, rf, skip])
+  }, [targetKey, ready, rf, box])
   return null
 }
 import { layeredLayout } from './layout.ts'
@@ -100,6 +105,11 @@ function BizNode({ data }: NodeProps<Node<BizData>>) {
 
 const nodeTypes = { biz: BizNode }
 
+// 작은 지도의 상자 색: 작게 줄어도 잘 보이게 진한 색 (종류별 테두리 색).
+// 선택이 있으면 큰 흐름도처럼 선택한 상자(주황) · 실행 중인 상자(초록)만 진하게, 나머지는 회색
+const miniColor = (n: Node<BizData>) => n.data.state === 'exec' ? '#16a34a' : n.data.state === 'active' ? '#ff5a00' : n.data.state === 'dim' ? '#e5e7eb' : (TYPE_STYLE[n.data.spec.type] ?? TYPE_STYLE.PROCESS).border
+const miniStroke = (n: Node<BizData>) => n.data.state === 'exec' ? '#14532d' : n.data.state === 'active' ? '#7c2d12' : n.data.state === 'dim' ? '#9ca3af' : (TYPE_STYLE[n.data.spec.type] ?? TYPE_STYLE.PROCESS).color
+
 const EDGE_COLOR = { normal: '#8a93a3', true: '#16a34a', false: '#dc2626', error: '#dc2626', loop: '#6b7280' }
 
 interface Props {
@@ -114,10 +124,12 @@ interface Props {
   flowKey: string
   /** 선택한 상자(실행 중 상자 우선)가 바뀌면 그 상자로 화면을 옮긴다 */
   focusActive?: boolean
+  /** 오른쪽 아래에 작은 지도(전체 흐름 · 지금 보이는 영역)를 보여준다 */
+  minimap?: boolean
 }
 
-export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers, onNodeClick, onPaneClick, flowKey, focusActive }: Props) {
-  const clicked = useRef<string | null>(null)
+export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers, onNodeClick, onPaneClick, flowKey, focusActive, minimap }: Props) {
+  const box = useRef<HTMLDivElement>(null)
   const ids = new Set(nodes.map((n) => n.id))
   const focusKey = !focusActive ? '' : execId ? execId : [...(activeIds ?? [])].filter((x) => ids.has(x)).sort().join('|')
   const positions = useMemo(() => {
@@ -195,6 +207,7 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
 
   return (
     <ReactFlow
+      ref={box}
       key={flowKey}
       nodes={rfNodes}
       edges={rfEdges}
@@ -204,13 +217,18 @@ export default function FlowCanvas({ nodes, edges, activeIds, execId, dimOthers,
       minZoom={0.3}
       nodesConnectable={false}
       nodesDraggable={false}
-      onNodeClick={(_, n) => { clicked.current = n.id; onNodeClick?.(n.id) }}
+      onNodeClick={(_, n) => onNodeClick?.(n.id)}
       onPaneClick={onPaneClick}
     >
       <Background gap={18} color="#e5e7eb" />
       <Controls showInteractive={false} />
       <FitOnMaximize options={FIT_OPTIONS} />
-      {focusActive && <FocusOn targetKey={focusKey} skip={clicked} />}
+      {focusActive && <FocusOn targetKey={focusKey} box={box} />}
+      {minimap && (
+        <MiniMap pannable zoomable position="bottom-right" ariaLabel="흐름도 작은 지도"
+          className="flow-minimap" maskColor="rgba(226, 232, 240, 0.35)" maskStrokeColor="#3399ff" maskStrokeWidth={2} nodeBorderRadius={4} nodeStrokeWidth={4}
+          nodeColor={(n) => miniColor(n as Node<BizData>)} nodeStrokeColor={(n) => miniStroke(n as Node<BizData>)} />
+      )}
         </ReactFlow>
   )
 }

@@ -32,6 +32,41 @@ const JS_RULES: [RegExp, string, string][] = [
   [/\.\.\.\w+/, '전개 연산자 ...', '객체/배열의 값을 펼쳐 복사하거나 합친다.'],
 ]
 
+/** Python (FastAPI · Flask · Django · SQLAlchemy · Pydantic) — 업무 흐름을 읽는 데 필요한 것 위주 */
+const PY_RULES: [RegExp, string, string][] = [
+  [/^\s*@\w+\.(get|post|put|delete|patch)\s*\(/, '라우트 데코레이터 (FastAPI)', '이 HTTP 메서드 + 주소로 요청이 오면 바로 아래 함수가 실행된다. 최종 주소는 include_router · APIRouter의 prefix가 앞에 붙는다.'],
+  [/^\s*@\w+\.(route|api_route)\s*\(/, '라우트 데코레이터 (Flask)', '주소(와 methods)로 요청이 오면 바로 아래 함수가 실행된다. <int:id>는 주소 속 값을 매개변수로 넘긴다.'],
+  [/\b(APIRouter|Blueprint)\s*\(/, '라우터 묶음', '관련된 주소들을 한 묶음으로 만든다. prefix(url_prefix)가 묶음 안 모든 주소 앞에 붙는다.'],
+  [/\.(include_router|register_blueprint)\s*\(/, '라우터 연결', '다른 파일의 주소 묶음을 앱에 붙인다. 여기의 prefix도 주소 앞에 붙는다.'],
+  [/\bDepends\s*\(/, 'Depends (의존성 주입)', '요청마다 FastAPI가 괄호 안 함수를 먼저 실행해 결과를 이 매개변수에 넣어 준다. 화면이 보낸 값이 아니다.'],
+  [/^\s*(async\s+)?def\s+\w+\s*\(.*:\s*[A-Z]\w*(\s*[,)=])/, '타입이 적힌 매개변수', 'FastAPI는 Pydantic 모델 타입의 매개변수를 요청 본문(JSON)으로, 주소의 {이름}과 같은 매개변수를 경로 값으로, 나머지를 쿼리(?a=1)로 받는다.'],
+  [/\bclass\s+\w+\s*\(\s*BaseModel\s*\)/, 'Pydantic 모델', '요청 · 응답 데이터의 모양(필드와 타입)을 정한다. 맞지 않는 값이 오면 422 오류가 자동으로 나간다.'],
+  [/\b__tablename__\b|\bclass\s+\w+\s*\(.*\b(Base|db\.Model|models\.Model)\s*\)/, 'DB 모델 (테이블)', '이 클래스가 DB 테이블 하나와 연결된다. 필드(Column)가 테이블의 열이다.'],
+  [/\.query\s*\(.*\.(delete|update)\s*\(|\.objects\.\w+\(.*\.(delete|update)\s*\(/, 'ORM 일괄 수정 · 삭제', '조건에 맞는 행들을 한 번에 UPDATE · DELETE 한다. commit()을 해야 반영된다.'],
+  [/\.query\s*\(|\bselect\s*\(\s*[A-Z]|\.objects\.\w+\s*\(|\.query\.\w+\s*\(/, 'ORM 조회', 'SQL 대신 파이썬 코드로 DB를 조회한다. 실행할 때 SELECT SQL로 바뀐다.'],
+  [/\b(Column|mapped_column|relationship|ForeignKey)\s*\(|\bmodels\.\w+Field\s*\(/, 'DB 열 · 관계', '테이블의 열(타입 · 기본 키 · 외래 키)이나 다른 테이블과의 연결을 정의한다.'],
+  [/\b(db|session)\.(add|add_all|delete|merge)\s*\(/, 'ORM 저장 · 삭제 예약', '세션에 저장 · 삭제할 객체를 넣는다. commit()을 해야 실제로 DB에 반영된다.'],
+  [/\.(commit|rollback)\s*\(\s*\)/, 'commit · rollback', 'commit은 지금까지의 변경을 DB에 확정하고, rollback은 확정 전 변경을 되돌린다.'],
+  [/\.execute\s*\(/, 'SQL 실행', 'SQL 문을 DB에서 실행한다. 값은 문자열로 이어 붙이지 말고 매개변수(:name, ?, %s)로 넘긴다.'],
+  [/\braise\s+HTTPException\s*\(|\babort\s*\(\s*\d/, 'HTTP 오류 응답', '함수를 그 자리에서 멈추고 상태 코드(404 없음, 400 잘못된 요청, 409 중복 …)와 함께 오류 응답을 보낸다.'],
+  [/\braise\b(?!\s+HTTPException)/, 'raise', '예외를 던져 처리를 멈추고 호출한 쪽으로 알린다 (Java의 throw).'],
+  [/^\s*except\b/, 'except', 'try 안에서 난 예외를 받아 처리한다 (Java의 catch).'],
+  [/\b(jsonify|JSONResponse)\s*\(/, 'JSON 응답', 'dict · 목록을 JSON으로 바꿔 응답한다. (FastAPI는 그냥 return해도 JSON이 된다)'],
+  [/\brequest\.(json|get_json|args|form|files)\b/, 'Flask 요청 값', '들어온 요청에서 값을 꺼낸다: json = 본문, args = 쿼리, form = 폼, files = 업로드 파일.'],
+  [/^\s*return\b/, 'return', '함수를 끝내고 값을 돌려준다. 라우트 함수라면 이 값이 응답 본문(JSON)이 된다.'],
+  [/^\s*(el)?if\b.*:\s*$/, 'if 조건문', '조건이 참일 때만 들여쓴 블록을 실행한다. 업무 흐름도의 조건 판단 노드에 해당한다.'],
+  [/^\s*for\b.*\bin\b.*:\s*$/, 'for 반복문', '목록의 항목을 하나씩 꺼내 반복한다.'],
+  [/^\s*with\b.*:\s*$/, 'with', '들어갈 때 준비하고 블록이 끝나면 자동으로 정리한다 (파일 닫기 · 세션 종료).'],
+  [/^\s*async\s+def\b|\bawait\b/, 'async · await', '기다리는 동안(DB · 외부 요청) 서버가 다른 요청을 처리할 수 있게 하는 비동기 함수다.'],
+  [/^\s*(def)\s+__init__\s*\(/, '생성자 (__init__)', '객체를 만들 때 실행된다. self.이름 = 값 으로 객체가 가질 값을 정한다.'],
+  [/^\s*class\s+\w+/, 'class', '객체의 설계도. 메서드의 첫 매개변수 self가 그 객체 자신이다.'],
+  [/^\s*[\w.]+\s*=\s*([\w.]+\.)?(?!(Column|ForeignKey|Field|HTTPException)\b)[A-Z]\w*\(/, '객체 만들기', '클래스 이름(...)으로 새 객체를 만든다. 파이썬에는 new가 없다.'],
+  [/^\s*def\s+\w+/, 'def (함수 정의)', '이름(매개변수): 아래 들여쓴 블록이 함수 본문이다.'],
+  [/^\s*(from\s+\S+\s+)?import\b/, 'import', '다른 모듈(파일)이나 라이브러리에서 이름을 가져온다. 점(.)으로 시작하면 같은 프로젝트 안의 파일이다.'],
+  [/["'].*\bSELECT\b/i, 'SELECT', '테이블에서 데이터를 조회한다.'],
+  [/["'].*\bINSERT\b/i, 'INSERT', '테이블에 데이터를 저장한다.'],
+]
+
 const RULES: [RegExp, string, string][] = [
   [/@RestController\b/, '@RestController', '모든 메서드의 반환값을 JSON 등 응답 본문으로 보내는 Controller Bean'],
   [/@Controller\b/, '@Controller', '스프링 MVC Controller Bean. 요청을 받아 처리를 위임하고 응답한다.'],
@@ -117,7 +152,8 @@ export function explainLine(p: Project, file: string, line: number): Explanation
   const text = f.lines[line - 1] ?? ''
   if (!text.trim()) return null
   const isJs = f.language === 'javascript' || f.language === 'typescript'
-  const matched = [...(isJs ? JS_RULES : []), ...RULES].filter(([re]) => re.test(text)).slice(0, 3)
+  const rules = f.language === 'python' ? PY_RULES : [...(isJs ? JS_RULES : []), ...RULES]
+  const matched = (f.language === 'python' && /^\s*#/.test(text) ? [] : rules.filter(([re]) => re.test(text))).slice(0, 3)
   const sym = innermostSymbol(p, file, line)
   const L = LAYER_INFO[f.layer]
   return {

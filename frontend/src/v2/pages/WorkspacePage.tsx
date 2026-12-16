@@ -11,6 +11,7 @@ import Split from '../../common/Split.tsx'
 import Topbar from '../../common/Topbar.tsx'
 import DetailPanel from '../components/DetailPanel.tsx'
 import IdentBar, { useIdent } from '../components/IdentBar.tsx'
+import DataFlowPanel from '../components/DataFlowPanel.tsx'
 import Explorer, { ExplorerRail, MobileExplorer } from '../components/Explorer.tsx'
 import { useMobile } from '../../common/useMobile.ts'
 import SearchBox from '../components/SearchBox.tsx'
@@ -115,6 +116,7 @@ function WorkspaceScreen() {
 
   return (
     <div className="app">
+      <DataFlowPanel />
       <Topbar tab="biz" right={<>
         <Link className="btn small back-link" to="/v2/overview" aria-label="메인화면으로 이동" {...homeTip.handlers}><HomeIcon />메인화면</Link>
         {homeTip.tip}
@@ -149,7 +151,7 @@ function WorkspaceScreen() {
               {file && layerTip.tip}
               {execStep && <span className="simulated">모의 실행 {step! + 1}단계</span>}
             </div>
-            {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} />}
+            {ident.info && <IdentBar info={ident.info} onGo={ident.goDef} onClose={ident.clear} onTrace={ident.trace} />}
             <div className="grow">
               {file ? (
                 <CodeEditor path={`v2/${file.path}`} value={file.content} language={file.language} highlights={highlights} reveal={reveal} onLineClick={onLineClick} marks={ident.marks} onGoDef={ident.goDef} linkAt={ident.linkAt} onAskAi={(s, e) => { const c = codeContext(p, file.path, s, e); if (c) { useAiLearn.getState().setCode(c, true); navigate('/v2/ai') } }} />

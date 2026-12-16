@@ -82,19 +82,26 @@ def norm_route(path: str) -> list[str]:
 
 
 def route_match(url: str, route: str) -> int:
-    """요청 URL이 라우트와 맞으면 일치한 고정 세그먼트 수(점수), 아니면 -1. 앞쪽 base/context path 차이는 허용(접미 일치)."""
+    """요청 URL이 라우트와 맞으면 점수, 아니면 -1. 앞쪽 base/context path 차이는 허용(접미 일치).
+    점수: 고정 세그먼트가 같으면 2점, 둘 다 변수 자리면 1점
+    (/projects/:id 요청은 /projects/samples 보다 /projects/{project_id} 쪽이 더 맞다)"""
     u, r = norm_route(url), norm_route(route)
     if not r or len(u) < len(r):
         return -1
     tail = u[len(u) - len(r):]
     score = 0
+    fixed = 0
     for a, b in zip(tail, r):
+        if a == "*" and b == "*":
+            score += 1
+            continue
         if a == "*" or b == "*":
             continue
         if a != b:
             return -1
-        score += 1
-    return score if score > 0 or len(r) == len(u) else -1
+        score += 2
+        fixed += 1
+    return score if fixed > 0 or len(r) == len(u) else -1
 
 
 @dataclass
@@ -659,6 +666,9 @@ class JsAnalyzer:
         text = ctx.line_text(f.path, ln)
         if fn is None:
             return
+        if fn.type == "await_expression" and fn.named_children:
+            # 문법 특성: `await req<T>(...)` 은 (await req)<T>(...) 로 읽힌다 → 안쪽 이름을 호출 대상으로
+            fn = fn.named_children[0]
         if fn.type == "identifier":
             name = txt(fn)
             if name == "fetch":
@@ -693,8 +703,10 @@ class JsAnalyzer:
             if self._route(m, n, on, prop, arg_list):
                 return
         # HTTP 클라이언트
+        # (단, api.get 이 프로젝트 안에 정의된 함수라면 HTTP 클라이언트가 아니라 그 함수 호출이다)
         if prop in HTTP_METHODS | {"request"} and obj is not None and obj.type == "identifier" and (
-                on in m.client_bases or CLIENT_NAMES.match(on) or self._imported_client(m, on)):
+                on in m.client_bases or CLIENT_NAMES.match(on) or self._imported_client(m, on)) \
+                and not self.member(self.lookup(m, on), prop):
             base = m.client_bases.get(on) or self._imported_client(m, on) or ""
             self._http(m, frm, arg_list, prop.upper() if prop != "request" else None, base, ln, text)
             return
@@ -814,10 +826,45 @@ class JsAnalyzer:
                 elif k == "url" and url is None:
                     url = string_value(fld(p, "value"))
         if url is None:
+            url = self._dynamic_url(m, args[0])
+        if url is None:
             return
         if base and not re.match(r"^[a-z]+://", url):
             url = base.rstrip("/") + "/" + url.lstrip("/")
         self.ctx.http_calls.append(HttpCall(frm=frm, url=url, method=(method or "GET").upper(), file=m.file.path, line=ln, text=text))
+
+    def _dynamic_url(self, m: JsModule, n: Node) -> str | None:
+        """fetch(BASE + path) 처럼 변수로 만든 주소. 모듈 상수는 값으로, 모르는 값은 ':param'으로 둔다.
+        (':param'만 남은 주소는 HTTP 래퍼로 보고, pipeline.expand_wrappers가 호출하는 쪽에서 실제 주소를 찾는다)"""
+        t = n.type
+        if t == "identifier":
+            return self._const_string(m, txt(n)) or ":param"
+        if t == "binary_expression" and txt(fld(n, "operator")) == "+":
+            left = string_value(fld(n, "left")) or self._dynamic_url(m, fld(n, "left"))
+            right = string_value(fld(n, "right")) or self._dynamic_url(m, fld(n, "right"))
+            if left is None or right is None:
+                return None
+            return left + right
+        if t in ("member_expression", "call_expression"):
+            return ":param"
+        return None
+
+    def _const_string(self, m: JsModule, name: str) -> str | None:
+        """최상위 const NAME = '...' (또는 env ?? '/api/v1' 같은 기본값)의 문자열"""
+        for st in m.root.named_children:
+            decl = st.named_children[0] if st.type == "export_statement" and st.named_children else st
+            if decl.type not in ("lexical_declaration", "variable_declaration"):
+                continue
+            for d in decl.named_children:
+                if d.type != "variable_declarator" or txt(fld(d, "name")) != name:
+                    continue
+                v = fld(d, "value")
+                if v is None:
+                    return None
+                if v.type == "binary_expression" and txt(fld(v, "operator")) in ("??", "||"):
+                    return string_value(fld(v, "right"))
+                return string_value(v)
+        return None
 
     def _db(self, frm: str, file: str, ln: int, table: str, op: str, text: str) -> None:
         ctx = self.ctx

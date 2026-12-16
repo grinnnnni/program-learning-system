@@ -15,6 +15,7 @@ export interface ConceptDef {
 }
 
 const JS = ['javascript', 'typescript']
+const PY = ['python']
 
 export const PERSPECTIVE_LABEL: Record<Perspective, string> = { business: '업무 흐름', execution: '실행 흐름', structure: '구조적 관계' }
 
@@ -23,7 +24,8 @@ export const CONCEPTS: ConceptDef[] = [
     id: 'mvc', name: 'MVC 패턴', perspective: 'structure', view: 'arch',
     summary: '화면(View) · 요청 처리(Controller) · 업무 처리(Model/Service)를 분리한다.',
     detail: 'View는 보여주기만, Controller는 요청을 받아 위임하고 응답만, Service는 업무 규칙을 담당한다. 계층마다 책임이 분리되어 변경이 다른 계층으로 번지지 않는다.',
-    rules: [{ re: /@(Rest)?Controller\b/ }, { re: /@(Get|Post|Put|Delete|Patch|Request)Mapping\b/ }, { re: /return\s+"[\w/]+"\s*;/, layer: ['CONTROLLER'] }],
+    rules: [{ re: /@(Rest)?Controller\b/ }, { re: /@(Get|Post|Put|Delete|Patch|Request)Mapping\b/ }, { re: /return\s+"[\w/]+"\s*;/, layer: ['CONTROLLER'] },
+      { re: /^\s*@\w+\.(get|post|put|delete|patch|route|api_route)\s*\(/, lang: PY }],
   },
   {
     id: 'ioc', name: 'IoC (제어의 역전)', perspective: 'structure', view: 'di',
@@ -34,8 +36,8 @@ export const CONCEPTS: ConceptDef[] = [
   {
     id: 'di', name: 'DI (의존성 주입)', perspective: 'structure', view: 'di',
     summary: '필요한 객체를 직접 만들지 않고 외부(컨테이너)에서 전달받는다.',
-    detail: 'IoC를 구현하는 방법이다. 생성자 주입(권장), 필드 주입(@Autowired), 세터 주입이 있다. "주입받는다"는 구조적 관계이고, 주입받은 객체의 메서드를 "호출"하는 것은 실행 흐름이다.',
-    rules: [{ re: /@Autowired\b|@Inject\b|@Resource\b|@RequiredArgsConstructor\b/ }],
+    detail: 'IoC를 구현하는 방법이다. 생성자 주입(권장), 필드 주입(@Autowired), 세터 주입이 있다. FastAPI에서는 매개변수 = Depends(함수)로 요청마다 필요한 객체(DB 세션 · 로그인 사용자)를 주입받는다. "주입받는다"는 구조적 관계이고, 주입받은 객체의 메서드를 "호출"하는 것은 실행 흐름이다.',
+    rules: [{ re: /@Autowired\b|@Inject\b|@Resource\b|@RequiredArgsConstructor\b/ }, { re: /\bDepends\s*\(/, lang: PY }],
   },
   {
     id: 'interface', name: '인터페이스와 다형성', perspective: 'structure', view: 'di',
@@ -52,20 +54,23 @@ export const CONCEPTS: ConceptDef[] = [
   {
     id: 'exception', name: '예외 처리', perspective: 'execution', view: 'business',
     summary: '업무 규칙 위반이나 오류를 예외로 던지고, 호출한 쪽에서 받아 처리한다.',
-    detail: 'throw된 예외는 호출 스택을 거슬러 올라가 가장 가까운 catch에서 처리된다. 업무 흐름도에서는 "거절/오류" 경로로 나타난다.',
-    rules: [{ re: /\bthrow\s+new\b/ }, { re: /\bcatch\s*\(/ }, { re: /extends\s+\w*(Exception|Error)\b/ }],
+    detail: 'throw(Python은 raise)된 예외는 호출 스택을 거슬러 올라가 가장 가까운 catch(except)에서 처리된다. 업무 흐름도에서는 "거절/오류" 경로로 나타난다.',
+    rules: [{ re: /\bthrow\s+new\b/ }, { re: /\bcatch\s*\(/ }, { re: /extends\s+\w*(Exception|Error)\b/ },
+      { re: /\braise\b|^\s*except\b|^\s*class\s+\w+\s*\(\s*\w*(Exception|Error)\s*\)/, lang: PY }],
   },
   {
     id: 'ajax', name: '비동기 요청 (AJAX)', perspective: 'execution', view: 'sequence',
     summary: '페이지를 새로고침하지 않고 서버에 요청을 보내고 응답을 받는다.',
     detail: 'fetch / $.ajax / axios 등으로 요청을 보내면 응답이 올 때까지 화면은 계속 동작하고, 응답이 오면 then(콜백)이 실행된다.',
-    rules: [{ re: /\bfetch\s*\(|\$\.ajax\s*\(|\baxios\.|XMLHttpRequest|\b(api|http|client)\.(get|post|put|delete|patch)\s*\(/ }],
+    rules: [{ re: /\bfetch\s*\(|\$\.ajax\s*\(|\baxios\.|XMLHttpRequest|\b(api|http|client)\.(get|post|put|delete|patch)\s*\(/ },
+      { re: /\b(requests|httpx)\.(get|post|put|delete|patch)\s*\(/, lang: PY }],
   },
   {
     id: 'json', name: 'JSON 변환 (직렬화)', perspective: 'execution', view: 'sequence',
     summary: '객체 ↔ JSON 문자열 변환. 화면과 서버가 데이터를 주고받는 형식이다.',
     detail: '@RequestBody는 JSON → 객체(역직렬화), @ResponseBody는 객체 → JSON(직렬화). 화면에서는 JSON.stringify / res.json()을 사용한다.',
-    rules: [{ re: /@RequestBody\b|@ResponseBody\b|@RestController\b|JSON\.stringify|\.json\(\)/ }],
+    rules: [{ re: /@RequestBody\b|@ResponseBody\b|@RestController\b|JSON\.stringify|\.json\(\)/ },
+      { re: /\bjsonify\s*\(|\bjson\.(dumps|loads)\s*\(|\.model_dump(_json)?\s*\(|\bJSONResponse\s*\(/, lang: PY }],
   },
   {
     id: 'mybatis', name: 'MyBatis SQL 매핑', perspective: 'structure', view: 'project',
@@ -90,7 +95,8 @@ export const CONCEPTS: ConceptDef[] = [
     summary: '처리 전에 입력값과 업무 규칙을 검사하고, 위반 시 거절 경로로 보낸다.',
     detail: '필수값 검사, 중복 검사 같은 업무 규칙은 업무 흐름도의 조건(CONDITION) 노드가 된다. DB 제약조건(PK, UNIQUE)은 마지막 방어선이다.',
     rules: [{ re: /@Valid\b|@NotBlank\b|@NotNull\b|isBlank\(\)|isEmpty\(\)|==\s*null/ }, { re: /PRIMARY KEY|UNIQUE|@unique/i, lang: ['sql', 'prisma'] },
-      { re: /status\(4\d\d\)|throw new \w*(Validation|BadRequest|Conflict)\w*/, lang: JS }],
+      { re: /status\(4\d\d\)|throw new \w*(Validation|BadRequest|Conflict)\w*/, lang: JS },
+      { re: /\bclass\s+\w+\s*\(\s*BaseModel\s*\)|\bField\s*\(|_validator\b|\bis None\b|HTTPException\s*\(\s*(status_code\s*=\s*)?4\d\d|\babort\s*\(\s*4\d\d/, lang: PY }],
   },
   // ---------------- React · Node.js ----------------
   {
@@ -115,31 +121,35 @@ export const CONCEPTS: ConceptDef[] = [
     id: 'async', name: 'async / await', perspective: 'execution', view: 'sequence',
     summary: '비동기 작업(Promise)이 끝날 때까지 기다렸다가 다음 줄을 실행한다.',
     detail: 'await는 서버 응답이나 DB 결과를 기다리는 동안 다른 작업을 막지 않는다. 실패는 try/catch로 받는다.',
-    rules: [{ re: /\bawait\b|\basync\b/, lang: JS }],
+    rules: [{ re: /\bawait\b|\basync\b/, lang: JS }, { re: /\bawait\b|\basync\s+(def|with|for)\b/, lang: PY }],
   },
   {
     id: 'routing', name: 'REST 라우팅', perspective: 'execution', view: 'sequence',
     summary: 'HTTP 메서드 + URL 경로를 처리 함수(핸들러)에 연결한다.',
-    detail: 'Express는 router.post("/", handler), NestJS는 @Post() 데코레이터, Spring은 @PostMapping으로 연결한다. app.use("/api/users", router)처럼 경로 앞부분(prefix)을 붙여 묶을 수 있다.',
-    rules: [{ re: /\b(router|app)\.(get|post|put|delete|patch)\s*\(|@(Get|Post|Put|Delete|Patch)\(/, lang: JS }],
+    detail: 'Express는 router.post("/", handler), NestJS는 @Post() 데코레이터, Spring은 @PostMapping, FastAPI는 @router.post("/"), Flask는 @bp.route("/", methods=["POST"])로 연결한다. app.use("/api/users", router)처럼 경로 앞부분(prefix)을 붙여 묶을 수 있다.',
+    rules: [{ re: /\b(router|app)\.(get|post|put|delete|patch)\s*\(|@(Get|Post|Put|Delete|Patch)\(/, lang: JS },
+      { re: /^\s*@\w+\.(get|post|put|delete|patch|route|api_route)\s*\(|\.(include_router|register_blueprint)\s*\(/, lang: PY }],
   },
   {
     id: 'middleware', name: '미들웨어', perspective: 'execution', view: 'business',
     summary: '요청이 핸들러에 도착하기 전/후에 공통 처리(검증, 인증, 오류 처리)를 끼워 넣는다.',
     detail: 'next()를 호출하면 다음 단계로, 응답을 보내면 거기서 끝난다. next(err)는 에러 처리 미들웨어로 넘긴다.',
-    rules: [{ re: /\bnext\s*\(|\b(app|router)\.use\s*\(/, lang: JS }],
+    rules: [{ re: /\bnext\s*\(|\b(app|router)\.use\s*\(/, lang: JS },
+      { re: /\badd_middleware\s*\(|@\w+\.middleware\s*\(|@\w+\.(before|after)_request\b/, lang: PY }],
   },
   {
-    id: 'orm', name: 'ORM (Prisma · TypeORM · JPA)', perspective: 'structure', view: 'project',
+    id: 'orm', name: 'ORM (Prisma · TypeORM · JPA · SQLAlchemy)', perspective: 'structure', view: 'project',
     summary: 'SQL 대신 객체 메서드로 DB를 조회/저장하고, 모델(엔티티)이 테이블과 연결된다.',
-    detail: 'prisma.user.findMany(), repository.save(), JpaRepository 메서드는 실행 시 SQL로 바뀐다. 모델 정의(schema.prisma, @Entity)가 테이블 구조다.',
-    rules: [{ re: /\bprisma\.\w+\.\w+\(|\.(findOneBy|findUnique|findMany)\(|@Entity\b|extends\s+(Jpa|Crud)Repository/ }, { re: /^\s*model\s+\w+\s*\{/, lang: ['prisma'] }],
+    detail: 'prisma.user.findMany(), repository.save(), JpaRepository 메서드, SQLAlchemy의 db.query(User) · db.add(user)는 실행 시 SQL로 바뀐다. 모델 정의(schema.prisma, @Entity, __tablename__이 있는 클래스)가 테이블 구조다.',
+    rules: [{ re: /\bprisma\.\w+\.\w+\(|\.(findOneBy|findUnique|findMany)\(|@Entity\b|extends\s+(Jpa|Crud)Repository/ }, { re: /^\s*model\s+\w+\s*\{/, lang: ['prisma'] },
+      { re: /\.query\s*\(|\.query\.\w+\s*\(|\.objects\.\w+\s*\(|__tablename__|\bColumn\s*\(|\bselect\s*\(\s*[A-Z]|\b(db|session)\.(add|add_all|delete|merge)\s*\(/, lang: PY }],
   },
   {
     id: 'module', name: '모듈 import / export', perspective: 'structure', view: 'project',
     summary: '필요한 함수·객체를 다른 파일에서 직접 가져와 연결한다.',
-    detail: 'IoC 컨테이너가 없는 Express/React에서는 import가 곧 의존 관계다. 사용하는 쪽이 의존 대상을 직접 선택한다는 점이 DI와 다르다.',
-    rules: [{ re: /^\s*import\s.+\sfrom\s|^\s*export\s(default\s)?(function|const|class|async)/, lang: JS }],
+    detail: 'IoC 컨테이너가 없는 Express/React · Python에서는 import가 곧 의존 관계다. 사용하는 쪽이 의존 대상을 직접 선택한다는 점이 DI와 다르다.',
+    rules: [{ re: /^\s*import\s.+\sfrom\s|^\s*export\s(default\s)?(function|const|class|async)/, lang: JS },
+      { re: /^\s*from\s+\S+\s+import\s|^import\s/, lang: PY }],
   },
 ]
 
@@ -158,6 +168,7 @@ export function conceptOccurrences(p: Project): Record<string, CodeRange[]> {
       const t = line.trim()
       if (t.startsWith('//') || t.startsWith('*') || t.startsWith('<!--') || t.startsWith('--')) return
       if (f.language === 'java' && t.startsWith('import ')) return
+      if (f.language === 'python' && t.startsWith('#')) return
       for (const c of CONCEPTS) {
         if (c.rules.some((r) => (!r.lang || r.lang.includes(f.language)) && (!r.layer || r.layer.includes(f.layer)) && r.re.test(line))) {
           push(c.id, { file: f.path, start: i + 1, end: i + 1 })

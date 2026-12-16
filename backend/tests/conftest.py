@@ -12,6 +12,7 @@ os.environ["CODEFLOW_DATABASE_URL"] = f"sqlite:///{(ROOT / 'tests' / '.test.db')
 SPRING_SAMPLE = ROOT.parent / "frontend" / "src" / "v2" / "sample-project"
 FULLSTACK_SAMPLE = ROOT / "samples" / "fullstack-users"
 NEST_FIXTURE = ROOT / "tests" / "fixtures" / "nest-users"
+FASTAPI_FIXTURE = ROOT / "tests" / "fixtures" / "fastapi-users"
 
 
 def load_dir(root: Path) -> list[tuple[str, bytes]]:
@@ -39,3 +40,8 @@ def fullstack():
 @pytest.fixture(scope="session")
 def nest():
     return analyze_dir(NEST_FIXTURE)
+
+
+@pytest.fixture(scope="session")
+def fastapi():
+    return analyze_dir(FASTAPI_FIXTURE)

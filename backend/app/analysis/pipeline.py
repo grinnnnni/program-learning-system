@@ -7,6 +7,7 @@ from typing import Any
 
 from . import java as javamod
 from . import jsts
+from . import python as pymod
 from .context import Ctx, HttpCall
 from .flowgen import FlowGen
 from .java import JavaAnalyzer
@@ -50,6 +51,8 @@ def classify(files: list[SrcFile]) -> None:
             if re.search(r"from ['\"](express|@nestjs/|koa|fastify)|require\(['\"]express", f.content):
                 front = False
             f.layer = jsts.classify(f, front)
+        elif f.ext == "py":
+            f.layer = pymod.classify(f)
         elif f.ext in ("jsp", "html", "htm", "css", "scss", "less"):
             f.layer = "VIEW"
         elif f.ext == "xml":
@@ -77,14 +80,29 @@ def detect_stacks(ctx: Ctx) -> None:
             ctx.stacks.add("JSP")
         if f.ext in ("ts", "tsx"):
             ctx.stacks.add("TypeScript")
+        if f.ext == "py":
+            ctx.stacks.add("Python")
+            for pat, name in ((r"^\s*(from|import)\s+fastapi\b", "FastAPI"), (r"^\s*(from|import)\s+flask\b", "Flask"),
+                              (r"^\s*(from|import)\s+django\b", "Django"), (r"^\s*(from|import)\s+sqlalchemy\b", "SQLAlchemy"),
+                              (r"^\s*(from|import)\s+pydantic\b", "Pydantic")):
+                if re.search(pat, f.content, re.M):
+                    ctx.stacks.add(name)
 
 
 def expand_wrappers(ctx: Ctx) -> list[HttpCall]:
     """URL이 매개변수뿐인 요청(get: url => superagent.get(BASE + url))은 HTTP 래퍼 함수로 보고,
-    래퍼를 호출하는 쪽의 첫 번째 문자열 인자에서 실제 URL을 찾는다."""
+    래퍼를 호출하는 쪽의 첫 번째 문자열 인자에서 실제 URL을 찾는다.
+      req<T>('/ai/learn', {...})  — 타입 인자(<T>)가 붙은 호출도 찾는다.
+      fetch(BASE + path)           — 래퍼 안의 고정 앞부분(BASE='/api/v1')은 찾은 URL 앞에 붙인다."""
     out: list[HttpCall] = []
     for hc in ctx.http_calls:
-        if any(s != "*" for s in jsts.norm_route(hc.url)) or hc.frm not in ctx.sym:
+        base = ""
+        if hc.url.endswith(":param") and ":param" not in hc.url[:-6] and not hc.url.endswith("/:param"):
+            base = hc.url[:-6]  # '/api/v1' + path
+        elif any(s != "*" for s in jsts.norm_route(hc.url)):
+            out.append(hc)
+            continue
+        if hc.frm not in ctx.sym:
             out.append(hc)
             continue
         name = ctx.sym[hc.frm]["name"]
@@ -92,10 +110,20 @@ def expand_wrappers(ctx: Ctx) -> list[HttpCall]:
         for c in ctx.calls:
             if c["to"] != hc.frm:
                 continue
-            m = re.search(r"\b" + re.escape(name) + r"\s*\(\s*([`'\"])(.*?)\1", c["text"])
+            m = re.search(r"\b" + re.escape(name) + r"\s*(?:<[^()]*?>)?\s*\(\s*([`'\"])(.*?)\1", c["text"])
             if m:
-                url = re.sub(r"\$\{[^}]*\}", ":param", m.group(2))
-                out.append(HttpCall(frm=c["from"], url=url, method=hc.method, file=ctx.sym[c["from"]]["file"], line=c["line"], text=c["text"]))
+                url = base.rstrip("/") + re.sub(r"\$\{[^}]*\}", ":param", m.group(2)) if base else re.sub(r"\$\{[^}]*\}", ":param", m.group(2))
+                rest = c["text"][m.end():]
+                given = re.search(r"\bmethod\s*:\s*['\"`](\w+)", rest)
+                if given:
+                    method = given.group(1).upper()
+                elif hc.method != "GET":
+                    method = hc.method
+                elif re.match(r"\s*\)", rest):
+                    method = "GET"  # 주소만 넘기면 기본 GET
+                else:
+                    method = "?"  # 옵션 객체가 있지만 method를 알 수 없음 → 주소로만 찾는다
+                out.append(HttpCall(frm=c["from"], url=url, method=method, file=ctx.sym[c["from"]]["file"], line=c["line"], text=c["text"]))
                 found = True
         if not found:
             out.append(hc)
@@ -107,28 +135,33 @@ def link_http(ctx: Ctx) -> None:
     endpoints = [s for s in ctx.symbols if s.get("http") and s["file"]]
     for hc in expand_wrappers(ctx):
         best, best_score = None, -1
-        for ep in endpoints:
+        if all(s == "*" for s in jsts.norm_route(hc.url)):
+            endpoints_ = []  # 주소 전체가 변수뿐이면 어느 라우트인지 알 수 없다 (catch-all 라우트에 잘못 붙지 않게)
+        else:
+            endpoints_ = endpoints
+        for ep in endpoints_:
             sc = jsts.route_match(hc.url, ep["http"]["path"])
             if sc < 0:
                 continue
             m = ep["http"]["method"]
             if m == hc.method:
                 sc += 100
-            elif m != "ANY":
+            elif m != "ANY" and hc.method != "?":
                 continue
             if sc > best_score:
                 best, best_score = ep, sc
-        label = f"{hc.method} {hc.url}"
+        method = hc.method if hc.method != "?" else (best["http"]["method"] if best is not None else "GET")
+        label = f"{method} {hc.url}"
         if best is not None:
             ctx.add_call(hc.frm, best["id"], hc.line, label)
             owner = best.get("owner") or f"file:{best['file']}"
             ctx.add_dep(f"file:{hc.file}", owner if owner.startswith("file:") else owner, "REQUESTS", hc.file, hc.line)
         else:
             path = re.sub(r"\?.*$", "", hc.url) or "/"
-            sid = f"api:{hc.method} {path}"
+            sid = f"api:{method} {path}"
             if sid not in ctx.sym:
-                s = ctx.add_symbol(id=sid, kind="route", name=f"{hc.method} {path}", file="", start=0, end=0,
-                                   layer="CONTROLLER", http={"method": hc.method, "path": path}, unique=False)
+                s = ctx.add_symbol(id=sid, kind="route", name=f"{method} {path}", file="", start=0, end=0,
+                                   layer="CONTROLLER", http={"method": method, "path": path}, unique=False)
                 s["annotations"] = ["external"]
             ctx.add_call(hc.frm, sid, hc.line, label)
 
@@ -278,6 +311,18 @@ def analyze_project(name: str, files: list[SrcFile], source: str) -> dict[str, A
             except Exception as e:  # noqa: BLE001
                 ctx.warnings.append(f"{f.path}: JS/TS 분석 실패 ({e.__class__.__name__})")
     js.link()
+
+    py = pymod.PythonAnalyzer(ctx)
+    for f in files:
+        if f.ext == "py":
+            try:
+                py.collect(f)
+            except Exception as e:  # noqa: BLE001
+                ctx.warnings.append(f"{f.path}: Python 분석 실패 ({e.__class__.__name__})")
+    try:
+        py.link()
+    except Exception as e:  # noqa: BLE001
+        ctx.warnings.append(f"Python 연결 분석 실패 ({e.__class__.__name__})")
     view_nodes = analyze_views(ctx, js, [f for f in files if f.ext in ("jsp", "html", "htm")])
 
     link_http(ctx)
@@ -302,6 +347,8 @@ def analyze_project(name: str, files: list[SrcFile], source: str) -> dict[str, A
         for s, n in cls.methods:
             nodes[s["id"]] = (n, 0)
     for sid, n in js.sym_nodes.items():
+        nodes[sid] = (n, 0)
+    for sid, n in py.sym_nodes.items():
         nodes[sid] = (n, 0)
     nodes.update(view_nodes)
     gen = FlowGen(ctx, nodes)

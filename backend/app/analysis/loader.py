@@ -19,13 +19,13 @@ LANG_BY_EXT = {
     "js": "javascript", "jsx": "javascript", "mjs": "javascript", "cjs": "javascript",
     "ts": "typescript", "tsx": "typescript", "mts": "typescript", "cts": "typescript",
     "prisma": "prisma", "properties": "ini", "yml": "yaml", "yaml": "yaml", "json": "json",
-    "css": "css", "scss": "scss", "less": "less",
+    "css": "css", "scss": "scss", "less": "less", "py": "python",
 }
 # json/yaml/properties는 스택 판별·설정 확인용으로 일부만 포함
 SOURCE_ROOTS = {"src", "app", "lib", "main", "frontend", "backend", "server", "client", "web", "packages", "apps", "pages", "components", "webapp"}
 KEEP_CONFIG_NAMES =re.compile(r"(^|/)(package\.json|tsconfig\.json|application(-\w+)?\.(properties|ya?ml)|pom\.xml)$")
 SKIP_FILE = re.compile(
-    r"(\.min\.(js|css)$|\.d\.ts$|\.map$|(^|/)(package-lock|yarn\.lock|pnpm-lock)|\.(test|spec|stories)\.(js|jsx|ts|tsx)$|(^|/)__tests__/|(^|/)src/test/)"
+    r"(\.min\.(js|css)$|\.d\.ts$|\.map$|(^|/)(package-lock|yarn\.lock|pnpm-lock)|\.(test|spec|stories)\.(js|jsx|ts|tsx)$|(^|/)__tests__/|(^|/)src/test/|(^|/)tests?/.*\.py$|(^|/)(test_\w+|\w+_test|conftest)\.py$)"
 )
 
 

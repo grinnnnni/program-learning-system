@@ -141,3 +141,74 @@ def test_collect_filters_and_roots():
     assert [f.path for f in res.files] == ["src/App.tsx", "src/Legacy.java"]
     assert "한글" in res.files[1].content
     assert strip_common_root(["src/a.ts", "src/b.ts"]) == ""
+
+
+# ---------------- React + FastAPI / Flask (Python) ----------------
+PY_ROUTER = "backend/app/routers/users.py"
+PY_SERVICE = "backend/app/services/user_service.py"
+PY_REPO = "backend/app/repositories/user_repository.py"
+
+
+def test_python_layers_and_stacks(fastapi):
+    layers = {f["path"]: f["layer"] for f in fastapi["files"]}
+    assert layers[PY_ROUTER] == "CONTROLLER"
+    assert layers[PY_SERVICE] == "SERVICE"
+    assert layers[PY_REPO] == "MAPPER"
+    assert layers["backend/app/schemas.py"] == "DOMAIN"
+    assert {"Python", "FastAPI", "Flask", "Pydantic"} <= set(fastapi["stacks"])
+
+
+def test_python_routes_with_prefixes(fastapi):
+    eps = {(s["http"]["method"], s["http"]["path"]) for s in fastapi["symbols"] if s.get("http") and s["file"]}
+    assert ("POST", "/api/users") in eps  # include_router(prefix="/api") + APIRouter(prefix="/users") + ""
+    assert ("GET", "/api/users/{user_id}") in eps
+    assert ("GET", "/health") in eps
+    assert ("GET", "/v2/items/{item_id}") in eps  # register_blueprint(url_prefix) + Blueprint(url_prefix) + <int:id>
+    assert ("DELETE", "/v2/items/{item_id}") in eps
+
+
+def test_python_call_chain(fastapi):
+    calls = call_pairs(fastapi)
+    assert (f"{PY_ROUTER}#create_user", f"{PY_SERVICE}#UserService.create") in calls  # 모듈 변수(user_service = UserService())
+    assert (f"{PY_SERVICE}#UserService.create", f"{PY_REPO}#UserRepository.save") in calls  # self.repo = UserRepository()
+    assert (f"{PY_SERVICE}#UserService.create", f"{PY_REPO}#UserRepository.find_by_email") in calls
+
+
+def test_react_to_fastapi_through_generic_wrapper(fastapi):
+    # createUser → req<T>('/users', {method:'POST'}) → fetch(BASE + path), BASE = env ?? '/api'
+    calls = call_pairs(fastapi)
+    assert ("frontend/src/api.ts#createUser", f"{PY_ROUTER}#create_user") in calls
+    assert ("frontend/src/api.ts#getUser", f"{PY_ROUTER}#get_user") in calls
+
+
+def test_python_flow(fastapi):
+    flow = fastapi["flows"][f"{PY_ROUTER}#create_user"]
+    kinds = [n["type"] for n in flow["nodes"]]
+    labels = [n["label"] for n in flow["nodes"]]
+    assert "DATABASE" in kinds and "CONDITION" in kinds
+    assert "오류 응답 409" in labels  # except ValueError → raise HTTPException(409)
+    assert any(lb.startswith("예외 처리: ValueError") for lb in labels)
+    get_flow = fastapi["flows"][f"{PY_ROUTER}#get_user"]
+    assert "오류 응답 404" in [n["label"] for n in get_flow["nodes"]]
+    delete_flow = fastapi["flows"]["backend/legacy/items.py#DELETE /v2/items/{item_id}"]
+    assert len(delete_flow["nodes"]) > 2  # 같은 함수의 두 번째 주소도 핸들러를 따라간다
+
+
+def test_route_match_prefers_param_route():
+    assert route_match("/projects/:param", "/projects/{project_id}") > route_match("/projects/:param", "/projects/samples")
+
+
+def test_python_db_tables(fastapi):
+    # SQLAlchemy 모델(__tablename__) ↔ 세션 호출 · select() · SQL 문자열
+    feats = {f["name"]: f for f in fastapi["features"]}
+    assert feats["list_orders"]["tables"] == ["table:ORDERS"]
+    assert set(feats["delete_order"]["tables"]) == {"table:ORDERS", "table:ORDER_ITEMS"}
+    assert set(feats["order_stats"]["tables"]) == {"table:ORDERS", "table:ORDER_ITEMS"}
+    tables = {s["id"]: s for s in fastapi["symbols"] if s["kind"] == "table"}
+    assert tables["table:ORDERS"]["file"] == "backend/app/models.py"  # 테이블 → 모델 클래스 위치
+    labels = [n["label"] for n in fastapi["flows"][f"{PY_ROUTER.replace('users', 'orders')}#delete_order"]["nodes"]]
+    assert "데이터 조회: ORDERS" in labels and "데이터 삭제: ORDER_ITEMS" in labels and "데이터 삭제: ORDERS" in labels
+    assert "데이터 저장: ORDERS" in [n["label"] for n in fastapi["flows"][f"{PY_ROUTER.replace('users', 'orders')}#create_order"]["nodes"]]
+    # SQL을 못 찾은 저장소 메서드는 이름으로: find_by_email → 조회, save → 저장
+    user_labels = [n["label"] for n in fastapi["flows"][f"{PY_ROUTER}#create_user"]["nodes"]]
+    assert "데이터 조회" in user_labels and "데이터 저장" in user_labels
